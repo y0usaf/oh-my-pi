@@ -14,6 +14,7 @@ import { getModelMatchPreferences, resolveModelRoleValue } from "../config/model
 import type { Settings } from "../config/settings";
 import commitSystemPrompt from "../prompts/system/commit-message-system.md" with { type: "text" };
 import { journalCompletion, type ModelUsageLedger } from "../session/model-usage-journal";
+import { withoutAntigravityAgentModels } from "../session/settings";
 import { concreteThinkingLevel, toReasoningEffort } from "../thinking/levels";
 
 const COMMIT_SYSTEM_PROMPT = prompt.render(commitSystemPrompt);
@@ -48,9 +49,13 @@ function getSmolModelCandidates(
 	settings: Settings,
 	activeProvider?: string,
 ): Array<{ model: Model<Api>; thinkingLevel?: ThinkingLevel }> {
-	const availableModels = cfgOffline.get(settings)
-		? registry.getAvailable().filter(model => activeProvider !== undefined && model.provider === activeProvider)
-		: registry.getAvailable();
+	// Google's own Antigravity agent only runs a session's main loop; commit messages use other providers' models.
+	const availableModels = withoutAntigravityAgentModels(
+		settings,
+		cfgOffline.get(settings)
+			? registry.getAvailable().filter(model => activeProvider !== undefined && model.provider === activeProvider)
+			: registry.getAvailable(),
+	);
 	if (availableModels.length === 0) return [];
 
 	const candidates: Array<{ model: Model<Api>; thinkingLevel?: ThinkingLevel }> = [];

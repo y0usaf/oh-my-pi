@@ -4,7 +4,7 @@
 
 ### Added
 
-- Added `providers.antigravity-cli.agent: native` to run Google's own Antigravity agent for Antigravity CLI models: the transcript and ACP clients show its tools, diffs and plan, its permission requests go through `tools.approvalMode` and `tools.approval.antigravity`, and omp tools, compaction and subagents are off for those models
+- Added `providers.antigravity-cli.agent: native` to run Google's own Antigravity agent for Antigravity CLI models: the transcript and ACP clients show its tools, diffs and plan, its permission requests go through `tools.approvalMode` and `tools.approval.antigravity`, and omp tools and compaction are off for those models. In native mode omp never drives agy as a model: titles, commit messages, memories, judges and subagents use other providers' role and fallback models, or are skipped, and predictions, side turns and cache warming do not run on it
 
 ## [19.4.7] - 2026-12-06
 

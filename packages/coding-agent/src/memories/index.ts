@@ -27,6 +27,7 @@ import { cfgOffline } from "../config/auxiliary-model-policy";
 import type { ModelRegistry } from "../config/model-registry";
 import { getModelMatchPreferences, resolveModelRoleValue } from "../config/model-resolver";
 import type { Settings } from "../config/settings";
+import { runsAntigravityAgent, withoutAntigravityAgentModels } from "../session/settings";
 import { redactMemorySecrets as redactSecrets } from "../memory-backend/redact";
 import type { MemoryBackendSaveInput, MemoryBackendSaveResult } from "../memory-backend/types";
 import consolidationTemplate from "../prompts/memories/consolidation.md" with { type: "text" };
@@ -1483,9 +1484,13 @@ async function resolveMemoryModel(options: {
 	const { modelRegistry, session, fallbackRole } = options;
 	const provider = session.model?.provider;
 	if (cfgOffline.get(session.settings) && !provider) return undefined;
-	const models = cfgOffline.get(session.settings)
-		? modelRegistry.getAll().filter(model => model.provider === provider)
-		: modelRegistry.getAll();
+	// Google's own Antigravity agent only runs a session's main loop; memories use other providers' models.
+	const models = withoutAntigravityAgentModels(
+		session.settings,
+		cfgOffline.get(session.settings)
+			? modelRegistry.getAll().filter(model => model.provider === provider)
+			: modelRegistry.getAll(),
+	);
 	const requestedModel = session.settings.getModelRole(fallbackRole) || session.settings.getModelRole("default");
 	if (requestedModel) {
 		const resolved = resolveModelRoleValue(requestedModel, models, {
@@ -1493,6 +1498,12 @@ async function resolveMemoryModel(options: {
 			matchPreferences: getModelMatchPreferences(session.settings),
 		});
 		if (resolved.model) return resolved.model;
+	}
+	if (runsAntigravityAgent(session.settings, session.model)) {
+		logger.debug("Memory model skipped: Antigravity CLI runs Google's own agent and no other model is configured", {
+			role: fallbackRole,
+		});
+		return undefined;
 	}
 	return session.model ?? models[0];
 }

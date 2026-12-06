@@ -9,7 +9,16 @@ The provider has two modes, chosen by `providers.antigravity-cli.agent`:
 | `bridge` (default) | omp | omp's system prompt and tools, offered to agy over an MCP bridge | omp's transcript; agy's conversation is reseeded or rewound to match it |
 | `native` | Google's Antigravity agent, unmodified | Google's system prompt and tools (file edits, terminal, search, subagents), skills and MCP servers | Google's own session; omp shows it and never replays it |
 
+## Antigravity's terms
+
+[Antigravity's Additional Terms](https://antigravity.google/terms/), §6, prohibit "modifying or bypassing the Antigravity runtime, or repurposing the Antigravity harness to act as a raw model proxy for an external agent loop or inference backend", and permit "running the unmodified Antigravity harness through its supported interfaces — such as wrapping it with a third-party user interface (e.g., via agent client protocol), calling it as a tool or subagent from another harness, using the Antigravity CLI in headless mode, or configuring it through supported customization".
+
+Native mode is the permitted pattern: omp is an ACP front end for Google's unmodified agent. Bridge mode replaces Google's agent with an empty one (`--agent bridge`), sends omp's system prompt and tools and replays omp's transcript, which makes agy a model behind omp's loop: the pattern §6 prohibits. Using bridge mode may violate the terms, and at least one account has been suspended for it. Prefer `native`.
+
 ## Bridge mode
+
+> [!WARNING]
+> Bridge mode drives agy as a model for omp's own agent loop, which Antigravity's Additional Terms §6 prohibit (see [above](#antigravitys-terms)). Your Google account may be suspended for it.
 
 `agy` acts as a model behind omp's loop: omp sends its own system prompt, exposes its tools through a local MCP bridge, executes every tool call itself, and replays its transcript when agy's conversation no longer matches it. Everything omp does with other models works: omp tools and approvals, compaction, subagents, rewinds and model switches mid-session.
 
@@ -40,11 +49,15 @@ Features that only work when omp owns the loop are off for `antigravity-cli` mod
 - omp's tools, eval, todo, task subagents and extensions' tools: Google's agent uses its own.
 - Compaction: Google's agent manages its own context. Auto-compaction does not run and `/compact` reports that it cannot compact.
 - Transcript replay: rewinding, editing an earlier message or branching cannot rewrite Google's history, so the next message starts a new agy session. Turns answered by other models in the same omp session are not sent to it.
-- Subagents always use bridge mode for `antigravity-cli` models (with omp's tools and compaction): their task contract needs omp's tools.
-- Side requests (titles, commit messages, memories) and cache warming keep bridge mode.
+- Subagents never run on `antigravity-cli` models: their task contract needs omp's tools, and running omp's loop on agy is bridge mode. A subagent whose model list names one skips it for the next entry; one left with no other model (for example a `task` role or parent model on Antigravity) fails and says to set `modelRoles.task`, the agent's `model`, or `retry.fallbackChains.default` to another provider's model.
+- Side requests never run on `antigravity-cli` models. Titles, commit messages, memories, judges, web search and other role-based requests use their role and fallback models from other providers, or are skipped when none is configured. Side turns on the session's own model do not run on it: composer predictions and forked titles are skipped, cache warming is off, and `/btw`, `/omfg`, recaps and branch summaries report that they need another provider's model. Advisors assigned an `antigravity-cli` model stay inactive.
+
+While native mode is configured, the provider itself refuses any `antigravity-cli` request that does not ask for Google's agent, before it writes `bridge.md` or spawns `agy acp --agent bridge`, and reports which setting to change. Nothing in omp starts the bridge in native mode, including extensions and features added later.
 
 omp shows a notice the first time a session hands a request to Google's agent. omp's own slash commands (`/compact`, `/plan`, …) keep their omp meaning and are not forwarded to Google's agent.
 
 ### Choosing a mode
 
-Use `bridge` to keep omp's tools, approvals, compaction, subagents and model switching with agy's models. Use `native` to get Google's agent as Google ships it, including its tools, skills, planning and its own context management, with omp as the front end.
+Use `native`: it runs Google's agent as Google ships it, including its tools, skills, planning and its own context management, with omp as the front end, and it is the mode Antigravity's terms permit. Give subagents and side requests a model from another provider (`modelRoles`, `retry.fallbackChains`) to keep them working.
+
+`bridge` keeps omp's tools, approvals, compaction, subagents and model switching with agy's models, but it uses agy as a raw model behind omp's loop, which the terms prohibit.

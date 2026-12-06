@@ -14,23 +14,23 @@ import {
 	resolveApprovalFromContext,
 	sessionApprovalScope,
 } from "../tools/approval";
-import { cfgProvidersAntigravityCliAgent } from "./settings";
+import { runsAntigravityAgent } from "./settings";
 
 /** `tools.approval` key for everything Google's agent asks to do. */
 export const ANTIGRAVITY_AGENT_APPROVAL_KEY = "antigravity";
 
 /** Shown once per session when Google's agent takes over its main loop. */
 export const ANTIGRAVITY_AGENT_NOTICE =
-	"Antigravity CLI runs Google's own agent (providers.antigravity-cli.agent: native): its prompt, tools and history. omp tools, compaction and subagents are off for this model.";
+	"Antigravity CLI runs Google's own agent (providers.antigravity-cli.agent: native): its prompt, tools and history. omp tools and compaction are off for this model; subagents and side requests (titles, predictions, summaries) only run on other providers' models.";
 
-/** Whether a session's own requests for `model` run Google's agent instead of omp's loop. */
-export function runsAntigravityAgent(scope: ScopeLike, model: { api?: Model["api"] } | null | undefined): boolean {
-	return model?.api === "antigravity-acp" && cfgProvidersAntigravityCliAgent.get(scope) === "native";
-}
+/** Why a task subagent cannot start when only Google's own Antigravity agent may run its model. */
+export const ANTIGRAVITY_SUBAGENT_UNAVAILABLE =
+	"Subagents cannot run on Antigravity CLI models while providers.antigravity-cli.agent is native: Google's own agent only runs a session's main loop, and driving agy as the model of omp's subagent loop is the bridge mode Antigravity's Additional Terms §6 prohibit. Give subagents a model from another provider: set modelRoles.task (or the agent's model), or list one in retry.fallbackChains.default.";
 
 /**
- * Options that hand a main-loop request to Google's agent. Subagents (`taskDepth` > 0) keep the
- * bridge: their task contract needs omp's tools to report back.
+ * Options that hand a main-loop request to Google's agent. Subagents (`taskDepth` > 0) never get
+ * it: their task contract needs omp's tools, so the task executor runs them on another provider's
+ * model, and the provider refuses an agy request that does not ask for Google's agent.
  */
 export function antigravityAgentStreamOptions(
 	scope: ScopeLike,

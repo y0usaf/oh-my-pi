@@ -66,7 +66,11 @@ import {
 import type { Settings } from "./settings";
 
 import { cfgDisabledProviders, cfgEnabledModels, cfgModelProviderOrder } from "./model-settings";
-import { cfgRetryFallbackChains } from "../session/settings";
+import {
+	cfgProvidersAntigravityCliAgent,
+	cfgRetryFallbackChains,
+	withoutAntigravityAgentModels,
+} from "../session/settings";
 
 /**
  * Pick the first auto-selectable provider-default model in availability order.
@@ -1826,8 +1830,13 @@ export interface RoleChainCandidate {
 	replaces?: string;
 }
 
-/** Resolve a role's primary and retry candidates in effective attempt order. */
-export function resolveRoleChain(role: string, settings: Settings, pool: Model<Api>[]): RoleChainCandidate[] {
+/**
+ * Resolve a role's primary and retry candidates in effective attempt order. Every caller is a side
+ * request (titles, judges, memories, web search, …), so models reserved for Google's own
+ * Antigravity agent are never candidates.
+ */
+export function resolveRoleChain(role: string, settings: Settings, rolePool: Model<Api>[]): RoleChainCandidate[] {
+	const pool = withoutAntigravityAgentModels(settings, rolePool);
 	const configuredRoles = settings.getModelRoles();
 	const configured = settings.getModelRole(role)?.trim();
 	const primarySelector = configured || formatModelRoleAlias(role);
@@ -2060,6 +2069,9 @@ export function sessionModelDiscoveryProviders(
  * If neither the subagent nor the parent has working auth, returns the
  * primary resolution unchanged so the existing error path still surfaces
  * a meaningful failure downstream.
+ *
+ * Models reserved for Google's own Antigravity agent (`providers.antigravity-cli.agent: native`)
+ * never resolve: a subagent needs omp's tools, and that agent only runs a session's main loop.
  */
 export async function resolveModelOverrideWithAuthFallback(
 	modelPatterns: string[],
@@ -2077,14 +2089,15 @@ export async function resolveModelOverrideWithAuthFallback(
 }> {
 	const disabledProviders = disabledProviderIds(settings);
 	let lookupRegistry: ModelLookupRegistry = modelRegistry;
-	if (disabledProviders.size > 0 || options?.allowedProvider !== undefined) {
-		const enabledModels = modelRegistry
-			.getAvailable()
-			.filter(
-				model =>
-					!disabledProviders.has(model.provider) &&
-					(options?.allowedProvider === undefined || model.provider === options.allowedProvider),
-			);
+	const reservedForAgent = settings !== undefined && cfgProvidersAntigravityCliAgent.get(settings) === "native";
+	if (disabledProviders.size > 0 || options?.allowedProvider !== undefined || reservedForAgent) {
+		const enabledModels = (
+			settings ? withoutAntigravityAgentModels(settings, modelRegistry.getAvailable()) : modelRegistry.getAvailable()
+		).filter(
+			model =>
+				!disabledProviders.has(model.provider) &&
+				(options?.allowedProvider === undefined || model.provider === options.allowedProvider),
+		);
 		lookupRegistry = { getAvailable: () => enabledModels };
 	}
 	const primary = resolveModelOverride(modelPatterns, lookupRegistry, settings, options);
@@ -2127,13 +2140,15 @@ export async function resolveModelOverrideWithAuthFallback(
 }
 
 /**
- * Resolve a list of role patterns to the first matching model.
+ * Resolve a list of role patterns to the first matching model. Its callers are side requests, so
+ * models reserved for Google's own Antigravity agent never match.
  */
 export function resolveRoleSelection(
 	roles: readonly string[],
 	settings: Settings,
-	availableModels: Model<Api>[],
+	rolePool: Model<Api>[],
 ): { role: string; model: Model<Api>; thinkingLevel?: ConfiguredThinkingLevel } | undefined {
+	const availableModels = withoutAntigravityAgentModels(settings, rolePool);
 	const matchPreferences = getModelMatchPreferences(settings);
 	for (const role of roles) {
 		const resolved = resolveModelRoleValue(settings.getModelRole(role), availableModels, {
@@ -2153,16 +2168,20 @@ export function resolveRoleSelection(
  * running something else); when unset it uses a configured `slow` role before
  * the built-in slow priority chain. It never inherits the primary model through
  * an unconfigured `slow` role. Returns undefined only when no candidate in the
- * resolved chain is available.
+ * resolved chain is available. Models reserved for Google's own Antigravity agent never advise.
  */
 export function resolveAdvisorRoleSelection(
 	settings: Settings,
 	availableModels: Model<Api>[],
 ): { model: Model<Api>; thinkingLevel?: ConfiguredThinkingLevel } | undefined {
-	const resolved = resolveModelRoleValue(formatModelRoleAlias("advisor"), availableModels, {
-		settings,
-		matchPreferences: getModelMatchPreferences(settings),
-	});
+	const resolved = resolveModelRoleValue(
+		formatModelRoleAlias("advisor"),
+		withoutAntigravityAgentModels(settings, availableModels),
+		{
+			settings,
+			matchPreferences: getModelMatchPreferences(settings),
+		},
+	);
 	return resolved.model ? { model: resolved.model, thinkingLevel: resolved.thinkingLevel } : undefined;
 }
 

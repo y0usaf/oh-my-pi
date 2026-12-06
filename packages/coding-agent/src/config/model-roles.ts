@@ -12,6 +12,7 @@ import {
 import type { ModelRegistry } from "./model-registry";
 import type { Settings } from "./settings";
 import { cfgCycleOrder, cfgModelTags } from "./model-settings";
+import { withoutAntigravityAgentModels } from "../session/settings";
 import { isForegroundKey } from "@oh-my-pi/pi-tui/theme/schema";
 import type { ModelBrowserRoleInfo } from "../modes/view-model/overlays/model-browser";
 
@@ -101,9 +102,15 @@ function isModelRole(role: string): role is ModelRole {
 	return MODEL_ROLE_IDS.some(id => id === role);
 }
 
-/** Available models eligible for a role, including keyless runner models. */
+/**
+ * Available models eligible for a role, including keyless runner models. Roles serve side requests,
+ * so models reserved for Google's own Antigravity agent are left out.
+ */
 export function roleCandidatePool(role: string, settings: Settings, registry: ModelBrowserRegistry): Model[] {
-	return registry.getAvailable("all").filter(getRoleInfo(role, settings).accepts);
+	return withoutAntigravityAgentModels(
+		settings,
+		registry.getAvailable("all").filter(getRoleInfo(role, settings).accepts),
+	);
 }
 
 /** {@link roleCandidatePool} over one provider's catalog, without reading the others. */
@@ -113,7 +120,10 @@ export function providerRoleCandidatePool(
 	registry: Pick<ModelRegistry, "getAvailableForProviders">,
 	provider: string,
 ): Model[] {
-	return registry.getAvailableForProviders(new Set([provider]), "all").filter(getRoleInfo(role, settings).accepts);
+	return withoutAntigravityAgentModels(
+		settings,
+		registry.getAvailableForProviders(new Set([provider]), "all").filter(getRoleInfo(role, settings).accepts),
+	);
 }
 
 /**

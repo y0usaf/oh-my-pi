@@ -14,7 +14,7 @@ import {
 import type { ContextWindowTiers } from "../config/model-registry";
 import type { ScopeLike } from "../config/registry";
 import type { Settings } from "../config/settings";
-import { runsAntigravityAgent } from "./antigravity-agent";
+import { runsAntigravityAgent } from "./settings";
 import {
 	type CompactionSettings,
 	cfgCompaction,

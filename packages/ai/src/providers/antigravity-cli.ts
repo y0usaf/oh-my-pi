@@ -19,6 +19,7 @@ import type {
 	StreamOptions,
 } from "../types";
 import { AssistantMessageEventStream } from "../utils/event-stream";
+import { assertAgyBridgeAllowed } from "./antigravity-cli/agent-mode";
 import { agyGeminiDir } from "./antigravity-cli/binary";
 import { agyCredentialKey, agyCredentialVersion, stageAgyCredentials } from "./antigravity-cli/credentials";
 import { AgyHost } from "./antigravity-cli/host";
@@ -72,6 +73,8 @@ async function runStep(
 	writer: StepWriter,
 ): Promise<void> {
 	options.signal?.throwIfAborted();
+	// Only a request that asks for Google's own agent may run while native mode is configured.
+	if (options.agent !== "native") assertAgyBridgeAllowed();
 	if (!options.apiKey) throw new Error("Antigravity CLI requires sign-in. Run /login antigravity-cli.");
 	const account = agyCredentialKey(options.apiKey);
 	const directory = path.join(agyGeminiDir(), account);

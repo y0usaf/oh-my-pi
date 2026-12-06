@@ -3,7 +3,14 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { ProviderHttpError } from "@oh-my-pi/pi-ai/error/classes";
+import { streamAntigravityCli } from "@oh-my-pi/pi-ai/providers/antigravity-cli";
+import {
+	AntigravityBridgeDisabledError,
+	configureAntigravityCliAgent,
+} from "@oh-my-pi/pi-ai/providers/antigravity-cli/agent-mode";
 import * as binary from "@oh-my-pi/pi-ai/providers/antigravity-cli/binary";
+import * as credentials from "@oh-my-pi/pi-ai/providers/antigravity-cli/credentials";
+import { AgyHost } from "@oh-my-pi/pi-ai/providers/antigravity-cli/host";
 import { type AgyNativeStepOptions, AgyNativeHost } from "@oh-my-pi/pi-ai/providers/antigravity-cli/native-host";
 import { StepWriter } from "@oh-my-pi/pi-ai/providers/antigravity-cli/step-writer";
 import type {
@@ -90,7 +97,45 @@ function providerTools(message: AssistantMessage): ProviderToolContent[] {
 
 afterEach(() => {
 	vi.restoreAllMocks();
+	configureAntigravityCliAgent(undefined);
 });
+
+/** Signed-in agy credentials in omp's api-key envelope; never sent anywhere, the binary is fake. */
+const API_KEY = JSON.stringify({
+	token: "access",
+	refreshToken: "refresh",
+	expiresAt: Date.now() + 3_600_000,
+	email: "user@example.com",
+});
+
+/**
+ * Installs a fake `agy` that records each spawn's arguments (one line per process) and then serves
+ * {@link FakeAgyAgent} over stdio, with agy's per-account directories under `dir`.
+ */
+async function installFakeAgy(dir: string): Promise<{ spawns(): Promise<string[]>; geminiDir: string }> {
+	const spawnLog = path.join(dir, "spawns.log");
+	const fake = path.join(dir, "agy");
+	const fixture = path.join(import.meta.dir, "helpers", "fake-agy-agent.ts");
+	await Bun.write(
+		fake,
+		`#!/bin/sh\nprintf '%s\\n' "$*" >> ${JSON.stringify(spawnLog)}\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(fixture)} ${JSON.stringify(path.join(dir, "argv.json"))} "$@"\n`,
+	);
+	await fs.chmod(fake, 0o755);
+	const geminiDir = path.join(dir, "gemini");
+	vi.spyOn(binary, "resolveAgyBinary").mockResolvedValue(fake);
+	vi.spyOn(binary, "agyGeminiDir").mockReturnValue(geminiDir);
+	vi.spyOn(credentials, "stageAgyCredentials").mockResolvedValue();
+	return {
+		geminiDir,
+		spawns: async () => {
+			try {
+				return (await Bun.file(spawnLog).text()).split("\n").filter(Boolean);
+			} catch {
+				return [];
+			}
+		},
+	};
+}
 
 describe("antigravity-cli native agent", () => {
 	it("streams Google's own turn as thinking, text, a plan and tools it ran itself, sending only the user's input", async () => {
@@ -435,6 +480,53 @@ describe("antigravity-cli native agent", () => {
 			expect(error).toBeUndefined();
 			expect(message.content).toEqual([{ type: "text", text: "hello from the fake agent" }]);
 			expect(await Bun.file(argvFile).json()).toEqual(["acp", "--gemini-dir", geminiDir]);
+		} finally {
+			await fs.rm(dir, { recursive: true, force: true });
+		}
+	});
+
+	it("starts no bridge while native mode is configured: side requests fail, the main loop runs Google's agent", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-agy-native-only-"));
+		try {
+			const agy = await installFakeAgy(dir);
+			configureAntigravityCliAgent("native");
+			const sessions = new Map();
+			const request = (systemPrompt: string, extra: Record<string, unknown> = {}) =>
+				streamAntigravityCli(
+					MODEL,
+					{ systemPrompt: [systemPrompt], messages: [user("fix the parser")] },
+					{ apiKey: API_KEY, cwd: dir, sessionId: "omp-session", providerSessionState: sessions, ...extra },
+				).result();
+
+			// A title request and a composer prediction are side requests: they never ask for Google's agent.
+			const title = await request("Name this session in 3-7 words.", { sessionId: "omp-session:side:title" });
+			const prediction = await request("Predict the user's next message.", { maxTokens: 64 });
+			for (const side of [title, prediction]) {
+				expect(side.stopReason).toBe("error");
+				expect(side.errorMessage).toContain("providers.antigravity-cli.agent");
+			}
+			// A bridge host used directly refuses at its transport too, before writing `bridge.md`.
+			const bridge = new AgyHost(path.join(agy.geminiDir, "direct"));
+			const stream = new AssistantMessageEventStream();
+			const step = bridge.step(
+				MODEL,
+				{ systemPrompt: [SYSTEM_PROMPT], messages: [user("hi")] },
+				{ cwd: dir },
+				new StepWriter(MODEL, stream),
+			);
+			await expect(step).rejects.toBeInstanceOf(AntigravityBridgeDisabledError);
+			await bridge.dispose();
+
+			const main = await request(SYSTEM_PROMPT, { agent: "native" });
+			for (const host of sessions.values()) await (host as AgyNativeHost).dispose();
+
+			expect(main.content).toEqual([{ type: "text", text: "hello from the fake agent" }]);
+			const spawns = await agy.spawns();
+			expect(spawns).toHaveLength(1);
+			expect(spawns.some(args => args.includes("--agent"))).toBe(false);
+			expect(await Bun.file(path.join(agy.geminiDir, "direct", "config", "agents", "bridge.md")).exists()).toBe(
+				false,
+			);
 		} finally {
 			await fs.rm(dir, { recursive: true, force: true });
 		}

@@ -11,6 +11,7 @@ import {
 } from "../config/model-resolver";
 import { CHAT_MODEL_ROLE_IDS } from "../config/model-roles";
 import type { Settings } from "../config/settings";
+import { withoutAntigravityAgentModels } from "../session/settings";
 import { concreteThinkingLevel } from "../thinking/levels";
 
 export interface ResolvedCommitModel {
@@ -39,7 +40,8 @@ export async function resolvePrimaryModel(
 	settings: Settings,
 	modelRegistry: CommitModelRegistry,
 ): Promise<ResolvedCommitModel> {
-	const available = modelRegistry.getAvailable();
+	// Google's own Antigravity agent only runs a session's main loop; commit generation uses other providers' models.
+	const available = withoutAntigravityAgentModels(settings, modelRegistry.getAvailable());
 	const matchPreferences = getModelMatchPreferences(settings);
 	const resolved = override
 		? resolveModelRoleValue(override, available, { settings, matchPreferences })
@@ -65,7 +67,7 @@ export async function resolveSmolModel(
 	fallbackModel: Model<Api>,
 	fallbackApiKey: ApiKey,
 ): Promise<ResolvedCommitModel> {
-	const available = modelRegistry.getAvailable();
+	const available = withoutAntigravityAgentModels(settings, modelRegistry.getAvailable());
 	const resolvedSmol = resolveRoleSelection(["smol"], settings, available);
 	if (resolvedSmol?.model) {
 		const apiKey = await modelRegistry.getApiKey(resolvedSmol.model);

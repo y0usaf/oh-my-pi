@@ -5,6 +5,7 @@
 ### Added
 
 - Added a native agent mode for Antigravity CLI (`antigravityAgent: "native"`): `agy acp` runs Google's own agent with its prompt, tools and history, streaming its replies, plan and tool activity as `providerTool` blocks that omp shows but never executes, and asking `onProviderPermission` before it acts
+- Added `configureAntigravityCliAgent("native")`: while set, Antigravity CLI refuses every request that does not ask for Google's own agent instead of starting its `--agent bridge` transport
 
 ## [19.4.7] - 2026-12-06
 

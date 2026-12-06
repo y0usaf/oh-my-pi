@@ -24,7 +24,7 @@ import { collectOnlineTinyCandidates, expandOnlineTinyModelFallbacks } from "../
 import type { Settings } from "../config/settings";
 import titleMarkerInstruction from "../prompts/system/title-marker-instruction.md" with { type: "text" };
 import titleSystemPrompt from "../prompts/system/title-system.md" with { type: "text" };
-import { cfgRetryModelFallback } from "../session/settings";
+import { cfgRetryModelFallback, runsAntigravityAgent, withoutAntigravityAgentModels } from "../session/settings";
 import { isLowSignalTitleInput, isNoTitleSentinel, normalizeGeneratedTitle } from "../tiny/text";
 import { tinyTitleClient } from "../tiny/title-client";
 import { DEFAULT_TITLE_SPINNER_INTERVAL_MS, SPINNER_INTERVAL_STATIC } from "../config/spinner-interval";
@@ -189,7 +189,12 @@ function getTitleModels(registry: ModelRegistry, settings: Settings, currentMode
 			models.push(model);
 		}
 	}
-	return offline ? models.filter(model => model.provider === currentModel?.provider) : models;
+	// Google's own Antigravity agent only runs the session's main loop; titles use the
+	// role and fallback models of other providers, or none.
+	return withoutAntigravityAgentModels(
+		settings,
+		offline ? models.filter(model => model.provider === currentModel?.provider) : models,
+	);
 }
 
 /**
@@ -281,6 +286,16 @@ export async function generateSessionTitle(
 	const models = getTitleModels(registry, settings, currentModel);
 	const firstModel = models[0];
 	if (!firstModel) {
+		if (runsAntigravityAgent(settings, currentModel)) {
+			logger.debug(
+				"title-generator: skipped; Antigravity CLI runs Google's own agent and no other title model is configured",
+				{
+					titleSessionId: sessionId,
+					reason: "antigravity-agent",
+				},
+			);
+			return null;
+		}
 		logger.warn("title-generator: no title model found", { titleSessionId: sessionId, reason: "no-title-model" });
 		return null;
 	}

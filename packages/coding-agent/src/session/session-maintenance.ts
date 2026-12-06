@@ -152,8 +152,7 @@ import {
 	cfgSnapcompactShape,
 } from "./context-settings";
 import { resolveModelCompactionSettings } from "./model-compaction-threshold";
-import { runsAntigravityAgent } from "./antigravity-agent";
-import { cfgProvidersOpenaiCodexDaybreak, cfgRetry } from "./settings";
+import { cfgProvidersOpenaiCodexDaybreak, cfgRetry, runsAntigravityAgent } from "./settings";
 
 export type CompactionCheckResult = Readonly<{
 	continuationScheduled: boolean;
@@ -4222,7 +4221,8 @@ export class SessionMaintenance {
 			offline && (!activeProvider || model.provider !== activeProvider);
 
 		const addCandidate = (model: Model | undefined): void => {
-			if (!model || offlineBlocked(model)) return;
+			// Google's own Antigravity agent never summarizes for omp: it only runs a session's main loop.
+			if (!model || offlineBlocked(model) || runsAntigravityAgent(settings, model)) return;
 			const key = `${model.provider}/${model.id}`;
 			if (seen.has(key)) return;
 			seen.add(key);

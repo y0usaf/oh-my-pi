@@ -9,6 +9,7 @@ import composerPredictionPrompt from "../../prompts/system/composer-prediction-u
 import type { AgentViewSession } from "../../session/agent-session-handle";
 import { COMPLETION_TEXT_MAX_CHARS, completionRecord } from "../../session/model-usage-journal";
 import { isAdvisorCard } from "../../session/queued-messages";
+import { runsAntigravityAgent } from "../../session/settings";
 import { shouldDisableReasoning, takesPerMessageEffort } from "../../thinking/levels";
 import { cfgComposerPredictionAlternatives, cfgComposerPredictions } from "../settings";
 import type { InteractiveModeContext } from "../types";
@@ -261,6 +262,13 @@ export class ComposerPredictionController {
 		// billed request either way.
 		const model = session.model;
 		if (!model || session.isStreaming || session.isCompacting || this.#ctx.composer.text()) return;
+		// The prediction is a side turn on the session's model; Google's own Antigravity agent takes none.
+		if (runsAntigravityAgent(this.#ctx.settings, model)) {
+			logger.debug("composer prediction skipped: Antigravity CLI runs Google's own agent", {
+				model: `${model.provider}/${model.id}`,
+			});
+			return;
+		}
 		const abort = new AbortController();
 		this.#abort = abort;
 		const source: PredictionSource = {

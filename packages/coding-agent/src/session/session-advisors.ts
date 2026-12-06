@@ -148,7 +148,7 @@ import {
 } from "../advisor/settings";
 import { cfgCompaction, cfgContextPromotionEnabled } from "./context-settings";
 import { resolveModelCompactionSettings } from "./model-compaction-threshold";
-import { cfgProvidersOpenaiCodexDaybreak, cfgRetry, cfgTierAdvisor } from "./settings";
+import { cfgProvidersOpenaiCodexDaybreak, cfgRetry, cfgTierAdvisor, runsAntigravityAgent } from "./settings";
 
 const ADVISOR_CODEX_SSE_MAX_ATTEMPTS = 1;
 
@@ -1248,6 +1248,21 @@ export class SessionAdvisors {
 						this.#host.emitNotice(
 							"warning",
 							`Advisor "${config.name}": no model matched "${config.model}"`,
+							"advisor",
+						);
+					}
+					continue;
+				}
+				if (runsAntigravityAgent(this.#host.settings, model)) {
+					this.#advisorStatuses.set(slug, {
+						name: config.name,
+						status: "no_model",
+						unavailableModel: config.model,
+					});
+					if (emitWarnings) {
+						this.#host.emitNotice(
+							"warning",
+							`Advisor "${config.name}": ${config.model} runs Google's own Antigravity agent (providers.antigravity-cli.agent: native), which cannot advise; give the advisor a model from another provider`,
 							"advisor",
 						);
 					}

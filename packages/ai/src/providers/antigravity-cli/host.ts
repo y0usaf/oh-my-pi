@@ -28,6 +28,7 @@ import type {
 import { normalizeSchemaForMCP, toolWireSchema } from "../../utils/schema";
 import { type JsonSchemaValidationResult, validateJsonSchemaValue } from "../../utils/schema/json-schema-validator";
 import agentDefinition from "./agent.md" with { type: "text" };
+import { assertAgyBridgeAllowed } from "./agent-mode";
 import { resolveAgyBinary } from "./binary";
 import {
 	conversationStorePath,
@@ -872,6 +873,8 @@ export class AgyHost implements ProviderSessionState {
 
 /** Production ACP subprocess. Every resource is closed if spawning or setup throws. */
 async function startTransport(options: AgyTransportOptions): Promise<AgyTransport> {
+	// Before `bridge.md` is written or `--agent bridge` spawned: native mode never starts the bridge.
+	assertAgyBridgeAllowed();
 	const binary = await resolveAgyBinary();
 	options.signal.throwIfAborted();
 	if (!$which("nc")) throw new Error("Antigravity CLI needs nc (netcat) on PATH for its tool bridge");

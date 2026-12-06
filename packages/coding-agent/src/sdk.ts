@@ -309,11 +309,7 @@ import {
 import { SessionModelRestoreError } from "./session/model-restore-error";
 import { resolvePrewalkTarget } from "./session/prewalk-target";
 import { createSettingsAwareStreamFn } from "./session/settings-stream-fn";
-import {
-	ANTIGRAVITY_AGENT_NOTICE,
-	antigravityAgentStreamOptions,
-	runsAntigravityAgent,
-} from "./session/antigravity-agent";
+import { ANTIGRAVITY_AGENT_NOTICE, antigravityAgentStreamOptions } from "./session/antigravity-agent";
 import { SettingsToolCallLoopGuard } from "./session/settings-tool-call-loop-guard";
 import { SnapcompactInlineTransformer } from "./session/snapcompact-inline";
 import { createSnapcompactSavingsRecorder } from "./session/snapcompact-savings-journal";
@@ -465,6 +461,7 @@ import {
 	cfgSkillful,
 	cfgThinkingBudgets,
 	cfgTiers,
+	runsAntigravityAgent,
 	systemPromptTemplatePatterns,
 } from "./session/settings";
 import { cfgInterruptMode } from "./modes/settings";
@@ -5513,8 +5510,15 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				// Every request through this streamFn is this session's own main
 				// loop (side-channel, advisor, and maintenance requests use
 				// dedicated wrappers), so it owns the warmer. The replay omits the
-				// one-shot fallback-credit redemption.
-				session.startCacheWarming(streamModel, context, merged);
+				// one-shot fallback-credit redemption. Google's own agent keeps its context in
+				// its own session, and a replay would drive agy as a model: never warmed.
+				if (runsAntigravityAgent(settings, streamModel)) {
+					logger.debug("cache warming skipped: Antigravity CLI runs Google's own agent", {
+						model: `${streamModel.provider}/${streamModel.id}`,
+					});
+				} else {
+					session.startCacheWarming(streamModel, context, merged);
+				}
 				return stream;
 			},
 			cursorExecHandlers,

@@ -190,7 +190,9 @@ import {
 	cfgDefaultThinkingLevel,
 	cfgPrewalkAutoTarget,
 	PREWALK_INITIAL_TARGET,
+	runsAntigravityAgent,
 } from "../session/settings";
+import { ANTIGRAVITY_SUBAGENT_UNAVAILABLE } from "../session/antigravity-agent";
 import { type AutoPrewalkDecision, classifyAutoPrewalk } from "../auto-prewalk/classifier";
 import { type JudgmentUsage, journalJudgmentUsage, type NativeJudgmentDeps } from "../judgment";
 import { cfgDisabledProviders } from "../config/model-settings";
@@ -392,6 +394,24 @@ function resolveSubagentInheritedRetryFallbackChain(
 		const resolved = resolveModelOverride([entry], modelRegistry, settings);
 		return !resolved.model || !disabledProviders.has(resolved.model.provider);
 	});
+}
+
+/**
+ * Whether a subagent that resolved no model would have started on one reserved for Google's own
+ * Antigravity agent: the model it asked for, the parent's model, or the `default` role.
+ */
+function subagentWouldRunAntigravityAgent(
+	settings: Settings,
+	modelRegistry: ModelRegistry,
+	modelPatterns: string[],
+	parentActiveModelPattern: string | undefined,
+): boolean {
+	const fallbacks = [...modelPatterns, parentActiveModelPattern, settings.getModelRole("default")];
+	return fallbacks.some(
+		pattern =>
+			pattern !== undefined &&
+			runsAntigravityAgent(settings, resolveModelOverride([pattern], modelRegistry, settings).model),
+	);
 }
 
 function installSubagentRetryFallbackChain(args: {
@@ -1463,8 +1483,6 @@ export function createSubagentSettings(
 			// Subagents run unadvised by default; runSubprocess opts a spawn back in
 			// per agent (frontmatter `advisor` / `task.agentAdvisor`) via overrides.
 			"advisor.enabled": false,
-			// A subagent reports back through omp's tools, which Google's own agent does not have.
-			"providers.antigravity-cli.agent": "bridge",
 			// A subagent assignment is one turn: its tool loop ends only when the run
 			// yields, so post-turn `checkCompaction` (driven from `agent_end`) fires
 			// after the run is over and `maintainContextMidRun` is the only proactive
@@ -5554,6 +5572,14 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 					{ exactOnly: !!options.perCallModelGrants, allowedProvider },
 				),
 			);
+			// Models reserved for Google's own Antigravity agent never resolve for a subagent. When
+			// nothing else did and the child would land on one, say how to give subagents a model.
+			if (
+				!model &&
+				subagentWouldRunAntigravityAgent(settings, modelRegistry, modelPatterns, options.parentActiveModelPattern)
+			) {
+				throw new Error(ANTIGRAVITY_SUBAGENT_UNAVAILABLE);
+			}
 			if (cfgOffline.get(settings) && !model) {
 				throw new Error("Offline mode: no subagent model is available on the active parent provider.");
 			}
@@ -5600,15 +5626,15 @@ async function runSubprocessOnThisThread(options: ExecutorOptions): Promise<Sing
 				settings: subagentSettings,
 				id,
 				candidates: resolveSubagentRetryFallbackCandidates(modelPatterns, modelRegistry, subagentSettings).filter(
-					candidate => allowedProvider === undefined || candidate.model.provider === allowedProvider,
+					candidate =>
+						(allowedProvider === undefined || candidate.model.provider === allowedProvider) &&
+						!runsAntigravityAgent(settings, candidate.model),
 				),
-				inheritedFallbackChain:
-					allowedProvider === undefined
-						? inheritedRetryFallbackChain
-						: inheritedRetryFallbackChain?.filter(entry => {
-								const candidate = resolveModelOverride([entry], modelRegistry, subagentSettings).model;
-								return candidate?.provider === allowedProvider;
-							}),
+				inheritedFallbackChain: inheritedRetryFallbackChain?.filter(entry => {
+					const candidate = resolveModelOverride([entry], modelRegistry, subagentSettings).model;
+					if (allowedProvider !== undefined && candidate?.provider !== allowedProvider) return false;
+					return !runsAntigravityAgent(settings, candidate);
+				}),
 				model,
 				authFallbackUsed,
 			});

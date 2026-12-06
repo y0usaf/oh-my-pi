@@ -1,18 +1,75 @@
-import { describe, expect, it, vi } from "bun:test";
+import { afterEach, describe, expect, it, vi } from "bun:test";
+import * as fs from "node:fs/promises";
+import * as os from "node:os";
+import * as path from "node:path";
 import type { AgentToolContext } from "@oh-my-pi/pi-agent-core";
-import type { AssistantMessage, Model, ProviderPermissionRequest, ProviderToolContent } from "@oh-my-pi/pi-ai";
+import {
+	type AssistantMessage,
+	AuthStorage,
+	type Model,
+	type ProviderPermissionRequest,
+	type ProviderToolContent,
+} from "@oh-my-pi/pi-ai";
+import * as ai from "@oh-my-pi/pi-ai";
+import { configureAntigravityCliAgent } from "@oh-my-pi/pi-ai/providers/antigravity-cli/agent-mode";
+import * as agyBinary from "@oh-my-pi/pi-ai/providers/antigravity-cli/binary";
+import * as agyCredentials from "@oh-my-pi/pi-ai/providers/antigravity-cli/credentials";
 import { getBundledModel } from "@oh-my-pi/pi-catalog/models";
+import { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
+import { bindEffects } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { Settings } from "@oh-my-pi/pi-coding-agent/config/settings";
 import { mapAgentSessionEventToAcpSessionUpdates } from "@oh-my-pi/pi-coding-agent/modes/acp/acp-event-mapper";
+import { ComposerPredictionController } from "@oh-my-pi/pi-coding-agent/modes/controllers/composer-prediction-controller";
+import * as sdkModule from "@oh-my-pi/pi-coding-agent/sdk";
 import {
+	ANTIGRAVITY_SUBAGENT_UNAVAILABLE,
 	antigravityAgentStreamOptions,
 	createProviderPermissionHandler,
 } from "@oh-my-pi/pi-coding-agent/session/antigravity-agent";
+import { SessionManager } from "@oh-my-pi/pi-coding-agent/session/session-manager";
+import { runSubprocess } from "@oh-my-pi/pi-coding-agent/task/executor";
+import { generateSessionTitle } from "@oh-my-pi/pi-coding-agent/utils/title-generator";
+import { Composer } from "../src/ui/composer/composer";
 import { resolveModelCompactionSettings } from "@oh-my-pi/pi-coding-agent/session/model-compaction-threshold";
 import { providerToolView } from "@oh-my-pi/pi-coding-agent/ui/transcript/messages/provider-tool-view";
 
 const AGY = getBundledModel("antigravity-cli", "gemini-4-neon") as Model;
+const SONNET = getBundledModel("anthropic", "claude-sonnet-4-5") as Model;
 const NATIVE = { "providers.antigravity-cli.agent": "native" } as const;
+const ref = (model: Model) => `${model.provider}/${model.id}`;
+
+afterEach(() => {
+	vi.restoreAllMocks();
+	configureAntigravityCliAgent(undefined);
+});
+
+/** A fake `agy` on the resolved path that only records each spawn's arguments. */
+async function recordAgySpawns(dir: string): Promise<() => Promise<string[]>> {
+	const log = path.join(dir, "spawns.log");
+	const fake = path.join(dir, "agy");
+	await Bun.write(fake, `#!/bin/sh\nprintf '%s\\n' "$*" >> ${JSON.stringify(log)}\nexit 1\n`);
+	await fs.chmod(fake, 0o755);
+	vi.spyOn(agyBinary, "resolveAgyBinary").mockResolvedValue(fake);
+	vi.spyOn(agyBinary, "agyGeminiDir").mockReturnValue(path.join(dir, "gemini"));
+	vi.spyOn(agyCredentials, "stageAgyCredentials").mockResolvedValue();
+	return async () => {
+		try {
+			return (await Bun.file(log).text()).split("\n").filter(Boolean);
+		} catch {
+			return [];
+		}
+	};
+}
+
+/** A registry offering `models`, every one signed in. */
+function registryOf(models: Model[]) {
+	return {
+		getAvailable: () => models,
+		getApiKey: async () => "test-key",
+		authStorage: { rotateSessionCredential: async () => false },
+		resolver: () => async () => "test-key",
+	} as never;
+}
 
 const RUN: ProviderPermissionRequest = {
 	provider: "antigravity-cli",
@@ -39,7 +96,7 @@ describe("Antigravity native agent mode", () => {
 		expect(antigravityAgentStreamOptions(native, AGY, 0, () => undefined)).toMatchObject({
 			antigravityAgent: "native",
 		});
-		// A subagent reports back through omp's tools, so it keeps the bridge.
+		// A subagent never gets Google's agent: its loop needs omp's tools.
 		expect(antigravityAgentStreamOptions(native, AGY, 1, () => undefined)).toEqual({});
 		expect(antigravityAgentStreamOptions(Settings.isolated(), AGY, 0, () => undefined)).toEqual({});
 	});
@@ -179,5 +236,105 @@ describe("Antigravity native agent mode", () => {
 				content: [{ type: "content", content: { type: "text", text: "1 passed" } }],
 			},
 		]);
+	});
+
+	it("routes titles, predictions and subagents to other providers' models in native mode, or skips them, never starting agy", async () => {
+		const dir = await fs.mkdtemp(path.join(os.tmpdir(), "omp-agy-side-"));
+		const release = bindEffects(Settings.isolated(NATIVE));
+		const authStorage = await AuthStorage.create(path.join(dir, "auth.db"));
+		try {
+			const spawns = await recordAgySpawns(dir);
+			// Anything that still reached agy goes through the real provider, which would spawn it.
+			const complete = vi
+				.spyOn(ai, "completeSimple")
+				.mockImplementation(async (model, context, options) =>
+					model.api === "antigravity-acp"
+						? await ai.streamSimple(model, context, options).result()
+						: ({ stopReason: "stop", content: [{ type: "text", text: "<title>Parser fix</title>" }] } as never),
+				);
+
+			// Titles: an Antigravity tiny role and the session's own model are skipped; the smol role answers.
+			const roles = { tiny: ref(AGY), smol: ref(SONNET) };
+			const routed = await generateSessionTitle(
+				"Fix the parser",
+				registryOf([AGY, SONNET]),
+				Settings.isolated({ ...NATIVE, modelRoles: roles }),
+				undefined,
+				AGY,
+			);
+			expect(routed).toBe("Parser fix");
+			expect(complete.mock.calls.map(([model]) => ref(model))).toEqual([ref(SONNET)]);
+			// With no other provider's model there is no title, and nothing is sent.
+			complete.mockClear();
+			const skipped = await generateSessionTitle(
+				"Fix the parser",
+				registryOf([AGY]),
+				Settings.isolated({ ...NATIVE, modelRoles: { tiny: ref(AGY) } }),
+				undefined,
+				AGY,
+			);
+			expect(skipped).toBeNull();
+			expect(complete).not.toHaveBeenCalled();
+
+			// Predictions are side turns on the session's model: none for Google's agent.
+			const runEphemeralTurn = vi.fn(async () => {
+				throw new Error("a prediction reached the session's model");
+			});
+			const sessionManager = SessionManager.inMemory();
+			sessionManager.appendMessage({ role: "user", content: "fix the bug", timestamp: 1 });
+			new ComposerPredictionController({
+				settings: Settings.isolated({ ...NATIVE, "composer.predictions": true }),
+				viewSession: {
+					model: AGY,
+					sessionId: "s",
+					isStreaming: false,
+					isCompacting: false,
+					messages: [],
+					sessionManager,
+					ephemeralMaxTokensPreservesRequest: () => true,
+					runEphemeralTurn,
+				},
+				composer: new Composer({ text: "" }),
+			} as unknown as ConstructorParameters<typeof ComposerPredictionController>[0]).request();
+			expect(runEphemeralTurn).not.toHaveBeenCalled();
+
+			// Subagents: an Antigravity model in the agent's list is passed over for the next one;
+			// without one, the task fails and says how to configure a subagent model.
+			const modelRegistry = new ModelRegistry(authStorage);
+			vi.spyOn(modelRegistry, "getAvailable").mockReturnValue([AGY, SONNET]);
+			vi.spyOn(modelRegistry, "getApiKey").mockResolvedValue("test-key");
+			const started = vi
+				.spyOn(sdkModule, "createAgentSession")
+				.mockRejectedValue(new Error("stop after model resolution"));
+			const subagent = (model: string | string[]) =>
+				runSubprocess({
+					cwd: dir,
+					artifactsDir: dir,
+					agent: { name: "task", description: "test", systemPrompt: "test", source: "bundled" },
+					task: "trace the bug",
+					index: 0,
+					id: "Native",
+					modelOverride: model,
+					parentActiveModelPattern: ref(AGY),
+					authStorage,
+					modelRegistry,
+					settings: Settings.isolated(NATIVE),
+					enableLsp: false,
+					enableIrc: false,
+				});
+			await subagent([ref(AGY), ref(SONNET)]);
+			expect(started).toHaveBeenCalledTimes(1);
+			expect(ref(started.mock.calls[0]![0]!.model!)).toBe(ref(SONNET));
+			const refused = await subagent(ref(AGY));
+			expect(started).toHaveBeenCalledTimes(1);
+			expect(refused.exitCode).not.toBe(0);
+			expect(refused.error).toContain(ANTIGRAVITY_SUBAGENT_UNAVAILABLE);
+
+			expect(await spawns()).toEqual([]);
+		} finally {
+			release();
+			await authStorage.close();
+			await fs.rm(dir, { recursive: true, force: true });
+		}
 	});
 });

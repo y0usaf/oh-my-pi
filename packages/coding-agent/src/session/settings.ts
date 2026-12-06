@@ -30,6 +30,8 @@ import { compileModelPatterns } from "../utils/model-patterns";
 import { DEFAULT_USAGE_RESERVE_PCT } from "@oh-my-pi/pi-ai/auth-storage";
 import { configureProviderStoreResponses } from "@oh-my-pi/pi-ai/providers/openai-responses-state";
 import { configureCodexAccessPrograms } from "@oh-my-pi/pi-ai/providers/openai-codex/access-programs";
+import { configureAntigravityCliAgent } from "@oh-my-pi/pi-ai/providers/antigravity-cli/agent-mode";
+import type { Model } from "@oh-my-pi/pi-ai";
 import { configureProviderMaxInFlightRequests, configureProviderSlotBroker } from "@oh-my-pi/pi-ai/stream";
 import { THINKING_EFFORTS } from "@oh-my-pi/pi-catalog/effort";
 import { formatKeyHint } from "../ui/keys/hints";
@@ -1371,11 +1373,29 @@ export const cfgProvidersAntigravityCliAgent = register({
 				value: "native",
 				label: "Google's agent",
 				description:
-					"Google's prompt, tools, skills and MCP servers; omp shows its work and asks before it acts per tools.approvalMode. omp tools, compaction and subagents are off",
+					"Google's prompt, tools, skills and MCP servers; omp shows its work and asks before it acts per tools.approvalMode. omp tools and compaction are off; subagents and side requests use other providers' models",
 			},
 		],
 	},
 });
+// Process-wide: the provider refuses to start agy's bridge for any request, including side
+// requests that never pass `antigravityAgent`, while native mode is configured.
+effect(cfgProvidersAntigravityCliAgent, mode => configureAntigravityCliAgent(mode));
+
+/**
+ * Whether requests for `model` belong to Google's own agent: a session's main loop runs it, and
+ * nothing else (subagents, side requests, cache warming) may send to that model.
+ */
+export function runsAntigravityAgent(scope: ScopeLike, model: { api?: Model["api"] } | null | undefined): boolean {
+	return model?.api === "antigravity-acp" && cfgProvidersAntigravityCliAgent.get(scope) === "native";
+}
+
+/** `models` without those {@link runsAntigravityAgent} reserves for Google's agent: the candidates a side request may use. */
+export function withoutAntigravityAgentModels<T extends { api?: Model["api"] }>(scope: ScopeLike, models: T[]): T[] {
+	return cfgProvidersAntigravityCliAgent.get(scope) === "native"
+		? models.filter(model => model.api !== "antigravity-acp")
+		: models;
+}
 
 export const cfgProvidersOpenaiCodexDaybreak = register({
 	id: "providers.openai-codex.daybreak",

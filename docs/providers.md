@@ -223,7 +223,7 @@ OAuth-backed providers such as `anthropic`, `openai-codex`, `github-copilot`, `c
 
 `/login kiro` signs in with AWS IAM Identity Center, a Builder ID, a `ksk_…` API key, or a Google or GitHub account. Google and GitHub use Kiro's device sign-in, which shows a link to `app.kiro.dev` and a one-time code, so it also works over SSH. See [Kiro](./kiro.md) for details.
 
-`/login antigravity-cli` signs in with a Google account for Google's Antigravity CLI (`agy`). By default omp drives `agy` as a model behind its own loop and tools; `providers.antigravity-cli.agent: native` runs Google's own Antigravity agent instead. See [Antigravity CLI](./antigravity-cli.md) for both modes.
+`/login antigravity-cli` signs in with a Google account for Google's Antigravity CLI (`agy`). By default omp drives `agy` as a model behind its own loop and tools; `providers.antigravity-cli.agent: native` runs Google's own Antigravity agent instead. Antigravity's Additional Terms (§6) prohibit using the harness as a raw model proxy for another agent loop, which is what the default mode does; native mode is the permitted one. See [Antigravity CLI](./antigravity-cli.md) for both modes.
 
 ### `.env` discovery and precedence
 

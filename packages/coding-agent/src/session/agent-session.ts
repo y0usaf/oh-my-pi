@@ -643,6 +643,7 @@ import {
 	cfgProvidersAnthropicSlowMode,
 	resetWindowModes,
 	resetWindowSettings,
+	runsAntigravityAgent,
 } from "./settings";
 import { type AnthropicSlowModeLane, anthropicSlowModeLanes, formatUsageLimitLabel } from "./anthropic-slow-mode";
 import type { UsageLimitState } from "./usage-limit";
@@ -13226,7 +13227,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		if (this.#titleGenerationInFlightFor === sessionId) return false;
 		input.tried = true;
 		this.#deferredTitle = { sessionId, declined: false, replied: false, words: 0 };
-		if (this.#cardsAutoTitles() && this.model !== undefined) this.#forkTitle(input);
+		// Google's own Antigravity agent answers only the user's messages, so the title model names its sessions.
+		if (this.#cardsAutoTitles() && this.model !== undefined && !runsAntigravityAgent(this.settings, this.model))
+			this.#forkTitle(input);
 		else this.#titleWithTitleModel(input);
 		return true;
 	}
@@ -15397,6 +15400,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 			throw new Error("No active model on session");
 		}
 		const modelDescription = `${model.provider}/${model.id} (${model.api})`;
+		if (runsAntigravityAgent(this.settings, model)) {
+			throw new Error(
+				`Model ${modelDescription} runs Google's own Antigravity agent (providers.antigravity-cli.agent: native), which only answers your messages; side turns need a model from another provider.`,
+			);
+		}
 		const sessionGeneration = this.#sessionGeneration;
 		const assertEphemeralTurnReady = () => {
 			args.signal?.throwIfAborted();
