@@ -60,12 +60,31 @@ export interface AnthropicServerToolContent {
 	block: Record<string, unknown>;
 }
 
+export interface ProviderToolDiff {
+	path: string;
+	newText: string;
+	oldText?: string;
+}
+
+/** Tool activity an agent run by the provider executed itself; display-only, never executed by omp. */
+export interface ProviderToolContent {
+	type: "providerTool";
+	id: string;
+	title: string;
+	status: "pending" | "in_progress" | "completed" | "failed";
+	kind?: string;
+	input?: Record<string, unknown>;
+	output?: string;
+	diffs?: ProviderToolDiff[];
+	paths?: string[];
+}
+
 export type UserContent = TextContent | ImageContent;
 
 /** Message content: plain text or content blocks. */
 export type MessageContent = string | UserContent[];
 
-export type AssistantContent = TextContent | ThinkingContent | RedactedThinkingContent | FallbackContent | AnthropicServerToolContent | ImageContent | ToolCall;
+export type AssistantContent = TextContent | ThinkingContent | RedactedThinkingContent | FallbackContent | AnthropicServerToolContent | ProviderToolContent | ImageContent | ToolCall;
 
 export interface UsageCost {
 	input: number;
@@ -314,6 +333,13 @@ export interface AssistantToolCallEndEvent {
 	partial: AssistantMessage;
 }
 
+/** A provider-executed tool block was added or replaced in place. */
+export interface AssistantProviderToolUpdateEvent {
+	type: "providertool_update";
+	contentIndex: number;
+	partial: AssistantMessage;
+}
+
 export interface AssistantDoneEvent {
 	type: "done";
 	reason: "stop" | "length" | "toolUse";
@@ -327,7 +353,7 @@ export interface AssistantErrorEvent {
 }
 
 /** Streaming update for one assistant message, discriminated by `type`. */
-export type AssistantMessageEvent = AssistantStartEvent | AssistantTextStartEvent | AssistantTextDeltaEvent | AssistantTextEndEvent | AssistantThinkingStartEvent | AssistantThinkingDeltaEvent | AssistantThinkingEndEvent | AssistantImageEndEvent | AssistantToolCallStartEvent | AssistantToolCallDeltaEvent | AssistantToolCallEndEvent | AssistantDoneEvent | AssistantErrorEvent;
+export type AssistantMessageEvent = AssistantStartEvent | AssistantTextStartEvent | AssistantTextDeltaEvent | AssistantTextEndEvent | AssistantThinkingStartEvent | AssistantThinkingDeltaEvent | AssistantThinkingEndEvent | AssistantImageEndEvent | AssistantToolCallStartEvent | AssistantToolCallDeltaEvent | AssistantToolCallEndEvent | AssistantProviderToolUpdateEvent | AssistantDoneEvent | AssistantErrorEvent;
 
 export type Effort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 

@@ -436,7 +436,12 @@ function redactShareMessage(
 						: o.obfuscate(message.errorMessage, sharedRegexSecretValues),
 				content: dropReasoningDetailsEnvelopes(
 					message.content.flatMap((block): AssistantMessage["content"] => {
-						if (block.type === "redactedThinking" || block.type === "anthropicServerTool") return [];
+						if (
+							block.type === "redactedThinking" ||
+							block.type === "anthropicServerTool" ||
+							block.type === "providerTool"
+						)
+							return [];
 						if (block.type === "text") {
 							return [{ ...block, text: o.obfuscate(block.text, sharedRegexSecretValues) }];
 						}

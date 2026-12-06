@@ -16,6 +16,8 @@
  *   at 8 rows with a `… +N more lines` expansion hint while collapsed
  *   (hidden while the same error is pinned and collapsed); the abort label;
  *   or the recovered-retry note, each after a blank row.
+ * - A tool the provider's own agent ran draws its status head and a few
+ *   preview rows (output tail, plan entries or changed files).
  * - Markers draw as dividers; the rewound tag and usage line are native-only.
  * - While a block streams, the rows before it and its finished head are
  *   reported stable.
@@ -30,7 +32,7 @@ import {
 	renderMarkdownFrame,
 	takeExtensionLinks,
 } from "@oh-my-pi/pi-tui/text/markdown/index";
-import { replaceTabs, wrap } from "@oh-my-pi/pi-tui/text/width";
+import { replaceTabs, truncate, wrap } from "@oh-my-pi/pi-tui/text/width";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
 import { formatNumber } from "@oh-my-pi/pi-utils";
 import type { RichTextTermChip } from "../../../atoms";
@@ -40,6 +42,7 @@ import { expandKeyLabel } from "../../keys/hints";
 import { hexFg, paddedText, propsOf, termOf } from "./fill";
 import { paintRichTextChips } from "./user";
 import { imageLink } from "../tools/file-common";
+import type { ProviderToolTerm } from "../../transcript/messages/provider-tool-view";
 
 /** Facets of the hidden-thinking pulse. */
 const PULSE_FRAMES = ["✻", "✼", "❉", "❊", "✺", "✹", "✸", "✶"] as const;
@@ -93,6 +96,19 @@ export function errorRows(theme: Theme, message: string, width: number, maxRows:
 		...rows.slice(0, maxRows),
 		`${pad}${theme.fg("dim", `  … +${hidden} more line${hidden === 1 ? "" : "s"} (${expandKeyLabel(theme)} to expand)`)}`,
 	];
+}
+
+/** A provider-executed tool: `✓ Run npm test · done`, then its preview under a 2-cell hang. */
+function providerToolRows(theme: Theme, term: Partial<ProviderToolTerm>, width: number): string[] {
+	const pad = " ".repeat(terminalPaddingX());
+	const inner = Math.max(1, width - 2 * terminalPaddingX());
+	const tone = term.failed ? "error" : "muted";
+	const head = truncate(replaceTabs(`${term.glyph ?? "•"} ${term.head ?? ""} · ${term.label ?? ""}`), inner);
+	const rows = [`${pad}${theme.fg(tone, head)}`];
+	for (const line of term.preview ?? []) {
+		rows.push(`${pad}  ${theme.fg("dim", truncate(replaceTabs(line), Math.max(1, inner - 2)))}`);
+	}
+	return rows;
 }
 
 interface ReplyFrame {
@@ -295,6 +311,12 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 			if (!toolImages) rows.push("");
 			toolImages = true;
 			rows.push(...imageRows(cx, child));
+		} else if (role === "omp.assistant.provider-tool") {
+			const term = termOf<Partial<ProviderToolTerm>>(child);
+			if (term.head === undefined) continue;
+			if (rendered) rows.push("");
+			rows.push(...providerToolRows(theme, term, cx.width));
+			rendered = true;
 		} else if (role === "omp.assistant.abort") {
 			pulse();
 			const text =

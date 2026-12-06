@@ -309,7 +309,7 @@ function appendAssistantMessageEntries(
 			continue;
 		}
 		const categoryId =
-			block.type === "toolCall"
+			block.type === "toolCall" || block.type === "providerTool"
 				? "tool-calls"
 				: block.type === "thinking" || block.type === "redactedThinking"
 					? "assistant-thinking"
@@ -322,6 +322,8 @@ function appendAssistantMessageEntries(
 			} catch {
 				text = "[Arguments unavailable]";
 			}
+		} else if (block.type === "providerTool") {
+			text = `[run by the provider: ${block.title} · ${block.status}]`;
 		} else if (block.type === "fallback") {
 			text = `[provider fallback: ${block.from.model} to ${block.to.model}]`;
 		} else if (block.type === "thinking") {

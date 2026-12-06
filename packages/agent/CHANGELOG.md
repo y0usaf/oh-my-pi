@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Assistant messages carry provider-executed tool blocks (`providerTool`) and stream their `providertool_update` events; the loop never dispatches them
+
 ## [19.4.7] - 2026-12-06
 
 ### Added

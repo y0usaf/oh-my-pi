@@ -1463,6 +1463,8 @@ export function createSubagentSettings(
 			// Subagents run unadvised by default; runSubprocess opts a spawn back in
 			// per agent (frontmatter `advisor` / `task.agentAdvisor`) via overrides.
 			"advisor.enabled": false,
+			// A subagent reports back through omp's tools, which Google's own agent does not have.
+			"providers.antigravity-cli.agent": "bridge",
 			// A subagent assignment is one turn: its tool loop ends only when the run
 			// yields, so post-turn `checkCompaction` (driven from `agent_end`) fires
 			// after the run is over and `maintainContextMidRun` is the only proactive

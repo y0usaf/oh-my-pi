@@ -505,6 +505,135 @@ impl<'de> Deserialize<'de> for AnthropicServerToolContent {
 	}
 }
 
+///
+/// Open record: declared fields are decoded leniently (a value that does not fit stays
+/// in `extra`) and every other key is kept in `extra`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ProviderToolDiff {
+	pub path: Option<String>,
+	pub new_text: Option<String>,
+	pub old_text: Option<String>,
+	/// Every key not decoded into a declared field.
+	pub extra: Map<String, Value>,
+}
+
+impl Serialize for ProviderToolDiff {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		let mut map = serializer.serialize_map(None)?;
+		if let Some(value) = &self.path {
+			map.serialize_entry("path", value)?;
+		}
+		if let Some(value) = &self.new_text {
+			map.serialize_entry("newText", value)?;
+		}
+		if let Some(value) = &self.old_text {
+			map.serialize_entry("oldText", value)?;
+		}
+		for (key, value) in &self.extra {
+			match key.as_str() {
+				"path" if self.path.is_some() => continue,
+				"newText" if self.new_text.is_some() => continue,
+				"oldText" if self.old_text.is_some() => continue,
+				_ => {}
+			}
+			map.serialize_entry(key, value)?;
+		}
+		map.end()
+	}
+}
+
+impl<'de> Deserialize<'de> for ProviderToolDiff {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let mut extra = Map::<String, Value>::deserialize(deserializer)?;
+		Ok(Self {
+			path: take(&mut extra, "path"),
+			new_text: take(&mut extra, "newText"),
+			old_text: take(&mut extra, "oldText"),
+			extra,
+		})
+	}
+}
+
+/// Tool activity an agent run by the provider executed itself; display-only, never executed by omp.
+///
+/// Open record: declared fields are decoded leniently (a value that does not fit stays
+/// in `extra`) and every other key is kept in `extra`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ProviderToolContent {
+	pub id: Option<String>,
+	pub title: Option<String>,
+	pub status: Option<ProviderToolContentStatus>,
+	pub kind: Option<String>,
+	pub input: Option<Map<String, Value>>,
+	pub output: Option<String>,
+	pub diffs: Option<Vec<ProviderToolDiff>>,
+	pub paths: Option<Vec<String>>,
+	/// Every key not decoded into a declared field.
+	pub extra: Map<String, Value>,
+}
+
+impl Serialize for ProviderToolContent {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		let mut map = serializer.serialize_map(None)?;
+		if let Some(value) = &self.id {
+			map.serialize_entry("id", value)?;
+		}
+		if let Some(value) = &self.title {
+			map.serialize_entry("title", value)?;
+		}
+		if let Some(value) = &self.status {
+			map.serialize_entry("status", value)?;
+		}
+		if let Some(value) = &self.kind {
+			map.serialize_entry("kind", value)?;
+		}
+		if let Some(value) = &self.input {
+			map.serialize_entry("input", value)?;
+		}
+		if let Some(value) = &self.output {
+			map.serialize_entry("output", value)?;
+		}
+		if let Some(value) = &self.diffs {
+			map.serialize_entry("diffs", value)?;
+		}
+		if let Some(value) = &self.paths {
+			map.serialize_entry("paths", value)?;
+		}
+		for (key, value) in &self.extra {
+			match key.as_str() {
+				"id" if self.id.is_some() => continue,
+				"title" if self.title.is_some() => continue,
+				"status" if self.status.is_some() => continue,
+				"kind" if self.kind.is_some() => continue,
+				"input" if self.input.is_some() => continue,
+				"output" if self.output.is_some() => continue,
+				"diffs" if self.diffs.is_some() => continue,
+				"paths" if self.paths.is_some() => continue,
+				_ => {}
+			}
+			map.serialize_entry(key, value)?;
+		}
+		map.end()
+	}
+}
+
+impl<'de> Deserialize<'de> for ProviderToolContent {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let mut extra = Map::<String, Value>::deserialize(deserializer)?;
+		Ok(Self {
+			id: take(&mut extra, "id"),
+			title: take(&mut extra, "title"),
+			status: take(&mut extra, "status"),
+			kind: take(&mut extra, "kind"),
+			input: take(&mut extra, "input"),
+			output: take(&mut extra, "output"),
+			diffs: take(&mut extra, "diffs"),
+			paths: take(&mut extra, "paths"),
+			extra,
+		})
+	}
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum UserContent {
 	Text(TextContent),
@@ -559,6 +688,8 @@ pub enum AssistantContent {
 	/// Anthropic server-side fallback boundary marker; consumers other than Anthropic ignore it.
 	Fallback(FallbackContent),
 	AnthropicServerTool(AnthropicServerToolContent),
+	/// Tool activity an agent run by the provider executed itself; display-only, never executed by omp.
+	ProviderTool(ProviderToolContent),
 	/// Inline image; also the shape hosts send with prompts.
 	Image(ImageContent),
 	ToolCall(ToolCall),
@@ -573,6 +704,7 @@ impl AssistantContent {
 			Some("redactedThinking") => |value| serde_json::from_value(value).map(Self::RedactedThinking),
 			Some("fallback") => |value| serde_json::from_value(value).map(Self::Fallback),
 			Some("anthropicServerTool") => |value| serde_json::from_value(value).map(Self::AnthropicServerTool),
+			Some("providerTool") => |value| serde_json::from_value(value).map(Self::ProviderTool),
 			Some("image") => |value| serde_json::from_value(value).map(Self::Image),
 			Some("toolCall") => |value| serde_json::from_value(value).map(Self::ToolCall),
 			other => {
@@ -591,6 +723,7 @@ impl Serialize for AssistantContent {
 			Self::RedactedThinking(member) => serialize_tagged(member, &[("type", "redactedThinking")], serializer),
 			Self::Fallback(member) => serialize_tagged(member, &[("type", "fallback")], serializer),
 			Self::AnthropicServerTool(member) => serialize_tagged(member, &[("type", "anthropicServerTool")], serializer),
+			Self::ProviderTool(member) => serialize_tagged(member, &[("type", "providerTool")], serializer),
 			Self::Image(member) => serialize_tagged(member, &[("type", "image")], serializer),
 			Self::ToolCall(member) => serialize_tagged(member, &[("type", "toolCall")], serializer),
 		}
@@ -2334,6 +2467,50 @@ impl<'de> Deserialize<'de> for AssistantToolCallEndEvent {
 	}
 }
 
+/// A provider-executed tool block was added or replaced in place.
+///
+/// Open record: declared fields are decoded leniently (a value that does not fit stays
+/// in `extra`) and every other key is kept in `extra`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AssistantProviderToolUpdateEvent {
+	pub content_index: Option<i64>,
+	pub partial: Option<AssistantMessage>,
+	/// Every key not decoded into a declared field.
+	pub extra: Map<String, Value>,
+}
+
+impl Serialize for AssistantProviderToolUpdateEvent {
+	fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+		let mut map = serializer.serialize_map(None)?;
+		if let Some(value) = &self.content_index {
+			map.serialize_entry("contentIndex", value)?;
+		}
+		if let Some(value) = &self.partial {
+			map.serialize_entry("partial", value)?;
+		}
+		for (key, value) in &self.extra {
+			match key.as_str() {
+				"contentIndex" if self.content_index.is_some() => continue,
+				"partial" if self.partial.is_some() => continue,
+				_ => {}
+			}
+			map.serialize_entry(key, value)?;
+		}
+		map.end()
+	}
+}
+
+impl<'de> Deserialize<'de> for AssistantProviderToolUpdateEvent {
+	fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+		let mut extra = Map::<String, Value>::deserialize(deserializer)?;
+		Ok(Self {
+			content_index: take(&mut extra, "contentIndex"),
+			partial: take(&mut extra, "partial"),
+			extra,
+		})
+	}
+}
+
 ///
 /// Open record: declared fields are decoded leniently (a value that does not fit stays
 /// in `extra`) and every other key is kept in `extra`.
@@ -2434,6 +2611,8 @@ pub enum AssistantMessageEvent {
 	ToolcallStart(AssistantToolCallStartEvent),
 	ToolcallDelta(AssistantToolCallDeltaEvent),
 	ToolcallEnd(AssistantToolCallEndEvent),
+	/// A provider-executed tool block was added or replaced in place.
+	ProvidertoolUpdate(AssistantProviderToolUpdateEvent),
 	Done(AssistantDoneEvent),
 	Error(AssistantErrorEvent),
 }
@@ -2453,6 +2632,7 @@ impl AssistantMessageEvent {
 			Some("toolcall_start") => |value| serde_json::from_value(value).map(Self::ToolcallStart),
 			Some("toolcall_delta") => |value| serde_json::from_value(value).map(Self::ToolcallDelta),
 			Some("toolcall_end") => |value| serde_json::from_value(value).map(Self::ToolcallEnd),
+			Some("providertool_update") => |value| serde_json::from_value(value).map(Self::ProvidertoolUpdate),
 			Some("done") => |value| serde_json::from_value(value).map(Self::Done),
 			Some("error") => |value| serde_json::from_value(value).map(Self::Error),
 			other => {
@@ -2477,6 +2657,7 @@ impl Serialize for AssistantMessageEvent {
 			Self::ToolcallStart(member) => serialize_tagged(member, &[("type", "toolcall_start")], serializer),
 			Self::ToolcallDelta(member) => serialize_tagged(member, &[("type", "toolcall_delta")], serializer),
 			Self::ToolcallEnd(member) => serialize_tagged(member, &[("type", "toolcall_end")], serializer),
+			Self::ProvidertoolUpdate(member) => serialize_tagged(member, &[("type", "providertool_update")], serializer),
 			Self::Done(member) => serialize_tagged(member, &[("type", "done")], serializer),
 			Self::Error(member) => serialize_tagged(member, &[("type", "error")], serializer),
 		}
@@ -6027,6 +6208,30 @@ impl<'de> Deserialize<'de> for LitToolCall {
 			Ok(Self)
 		} else {
 			Err(D::Error::custom(format!("expected \"toolCall\", got {value}")))
+		}
+	}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ProviderToolContentStatus {
+	#[serde(rename = "pending")]
+	Pending,
+	#[serde(rename = "in_progress")]
+	InProgress,
+	#[serde(rename = "completed")]
+	Completed,
+	#[serde(rename = "failed")]
+	Failed,
+}
+
+impl ProviderToolContentStatus {
+	/// Wire value.
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Self::Pending => "pending",
+			Self::InProgress => "in_progress",
+			Self::Completed => "completed",
+			Self::Failed => "failed",
 		}
 	}
 }

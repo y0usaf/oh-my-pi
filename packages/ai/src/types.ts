@@ -942,6 +942,17 @@ export interface SimpleStreamOptions extends Omit<StreamOptions, "apiKey"> {
 	/** The caller's client runs every tool: Cursor offers them all as MCP tools and hands each call off to it. */
 	cursorExternalToolExecutor?: boolean;
 	/**
+	 * Which agent Antigravity CLI (`antigravity-acp`) runs: `bridge` (default)
+	 * drives agy as a model behind omp's own loop, prompt and tools; `native` runs
+	 * Google's own agent unmodified, with its prompt, tools and history.
+	 */
+	antigravityAgent?: AntigravityAgentMode;
+	/**
+	 * Answers an agent the provider runs when it asks before acting (Antigravity's
+	 * native agent). Absent, every such request is rejected.
+	 */
+	onProviderPermission?: ProviderPermissionHandler;
+	/**
 	 * Amazon Bedrock Guardrail settings forwarded through transports that do not
 	 * dispatch directly to the Bedrock provider. Model-level values take
 	 * precedence when both are present.
@@ -1091,6 +1102,71 @@ export interface AnthropicServerToolContent {
 				content: unknown;
 				[key: string]: unknown;
 		  };
+}
+
+/** `bridge`: omp's loop drives agy as a model. `native`: Google's own Antigravity agent runs as-is. */
+export type AntigravityAgentMode = "bridge" | "native";
+
+/** A choice an agent run by the provider offers when it asks before acting (ACP `PermissionOption`). */
+export interface ProviderPermissionOption {
+	id: string;
+	name: string;
+	kind: "allow_once" | "allow_always" | "reject_once" | "reject_always";
+	/** Provider caution shown beside the choice, e.g. what allowing it always covers. */
+	warning?: string;
+}
+
+/** An agent run by the provider asking before it runs one of its own tools, or asking the user a question. */
+export interface ProviderPermissionRequest {
+	provider: string;
+	/** The waiting call's {@link ProviderToolContent.id}. */
+	toolCallId: string;
+	title: string;
+	/** ACP tool kind of the call, when it is one. */
+	kind?: string;
+	input?: Record<string, unknown>;
+	paths: string[];
+	/** `question`: the options are answers to `title`, not approvals. */
+	purpose: "approval" | "question";
+	options: ProviderPermissionOption[];
+}
+
+/** Resolves to the chosen option's id, or undefined to cancel the request. `signal` aborts when the agent withdraws it. */
+export type ProviderPermissionHandler = (
+	request: ProviderPermissionRequest,
+	signal: AbortSignal,
+) => Promise<string | undefined>;
+
+/** One file change reported by a provider-executed tool. */
+export interface ProviderToolDiff {
+	path: string;
+	/** Absent for a newly created file. */
+	oldText?: string;
+	newText: string;
+}
+
+/**
+ * Tool activity an agent run by the provider executed itself (Antigravity's own
+ * agent over ACP), kept for display and history only. The agent loop never
+ * dispatches it, and `transformMessages` drops it for every request: the
+ * provider that ran it already holds its result.
+ */
+export interface ProviderToolContent {
+	type: "providerTool";
+	/** Provider's call id; one block per id, updated in place while it runs. */
+	id: string;
+	/** Human-readable summary the provider gave, e.g. `Run npm test`. */
+	title: string;
+	/** Provider category (ACP `ToolKind`: `read`, `edit`, `execute`, …), or `plan` for a plan update. */
+	kind?: string;
+	status: "pending" | "in_progress" | "completed" | "failed";
+	/** Arguments as the provider reported them. */
+	input?: Record<string, unknown>;
+	/** Text output, plan entries or a summary of non-text output. */
+	output?: string;
+	diffs?: ProviderToolDiff[];
+	/** Files the call touches. */
+	paths?: string[];
 }
 
 /** Provider-native uploaded file reference for image reuse without retransmitting bytes. */
@@ -1357,13 +1433,27 @@ export interface AntigravityCliPayload {
 	checkpoint?: AntigravityCliCheckpoint;
 }
 
+/**
+ * Where a turn of Antigravity's own agent (`antigravity-acp` native mode) ran.
+ * The agent keeps its history itself, so a later request resumes this ACP
+ * session instead of replaying the transcript.
+ */
+export interface AntigravityAgentPayload {
+	type: "antigravityAgent";
+	/** agy ACP session the turn ran in. */
+	sessionId: string;
+	/** Turns the session completed through this one; a transcript rewound before it starts a new session. */
+	turn: number;
+}
+
 export type ProviderPayload =
 	| OpenAIResponsesHistoryPayload
 	| AnthropicMessagePayload
 	| AnthropicCompactionPayload
 	| CursorHistoryPayload
 	| GeminiNativeContentPayload
-	| AntigravityCliPayload;
+	| AntigravityCliPayload
+	| AntigravityAgentPayload;
 
 /** Provider-reported rewrite applied to request content before inference. */
 export interface ProviderInputTransformation {
@@ -1467,6 +1557,7 @@ export interface AssistantMessage {
 		| RedactedThinkingContent
 		| AnthropicFallbackContent
 		| AnthropicServerToolContent
+		| ProviderToolContent
 		| ImageContent
 		| ToolCall
 	)[];
@@ -1934,6 +2025,8 @@ export type AssistantMessageEvent =
 	| { type: "toolcall_start"; contentIndex: number; partial: AssistantMessage }
 	| { type: "toolcall_delta"; contentIndex: number; delta: string; partial: AssistantMessage }
 	| { type: "toolcall_end"; contentIndex: number; toolCall: ToolCall; partial: AssistantMessage }
+	/** A {@link ProviderToolContent} block was added or changed in place. */
+	| { type: "providertool_update"; contentIndex: number; partial: AssistantMessage }
 	| {
 			type: "done";
 			contentIndex?: undefined;

@@ -13,6 +13,8 @@
  *   a ticking timer and tok/s while it streams, then "Thought for 12s"
  *   (folded unless thinking stays expanded). Hidden thinking shows only the
  *   live head.
+ * - Tools the provider's own agent ran (Antigravity's native mode) are folded
+ *   sections headed by title and status, in reply order.
  * - Images, then tool-result images, then the turn-ending error (an error
  *   card with the status chip and Retry / Copy error / Switch model, the
  *   abort label, or the recovered-retry note).
@@ -66,6 +68,8 @@ import "../../styles/figures/figure";
 import { settledRevision } from "../../shell/transcript";
 import { providerDisplayText, providerTextView } from "../provider-text";
 import { ImageNode } from "./image";
+import { ProviderToolNode } from "./provider-tool";
+import { type ProviderToolView, providerToolView } from "./provider-tool-view";
 import { ReadGallery } from "./read-gallery";
 import { rewriteLinkDestinations } from "./links";
 import { CacheMissMarker, ServedModelMarker } from "./markers";
@@ -224,6 +228,7 @@ type Part =
 			text: string;
 	  }
 	| { kind: "image"; image: ImageContent; tool: boolean; path?: string }
+	| { kind: "providerTool"; view: ProviderToolView; collapsed: boolean }
 	| { kind: "reads"; media: ReadonlyMap<string, ToolResultMedia> }
 	| { kind: "error"; error: ErrorPart };
 
@@ -260,7 +265,7 @@ export function thinkingTail(message: AssistantMessage): number | undefined {
 	let index = -1;
 	for (let i = 0; i < message.content.length; i++) {
 		const content = message.content[i]!;
-		if (content.type === "toolCall") return undefined;
+		if (content.type === "toolCall" || content.type === "providerTool") return undefined;
 		if (hasVisibleText(content)) {
 			tail = "text";
 			index = i;
@@ -390,7 +395,11 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 		let tailIndex = -1;
 		for (let i = 0; i < answer.content.length; i++) {
 			const content = answer.content[i]!;
-			if (hasVisibleText(content) || (content.type === "thinking" && canonicalizeMessage(content.thinking))) {
+			if (
+				hasVisibleText(content) ||
+				content.type === "providerTool" ||
+				(content.type === "thinking" && canonicalizeMessage(content.thinking))
+			) {
 				tailIndex = i;
 			}
 		}
@@ -400,6 +409,7 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 				.some(
 					c =>
 						hasVisibleText(c) ||
+						c.type === "providerTool" ||
 						(c.type === "image" && !!c.data && !!c.mimeType) ||
 						(c.type === "thinking" &&
 							hasDisplayableThinking(c.thinking, formatThinkingForDisplay(c.thinking, proseOnly))),
@@ -544,6 +554,13 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 				}
 			} else if (content.type === "image" && content.data && content.mimeType && showImages) {
 				out.set(`i${i}`, { kind: "image", image: content, tool: false });
+			} else if (content.type === "providerTool") {
+				// Folded unless it failed; a native terminal's fold or open sticks per content index.
+				out.set(`p${i}`, {
+					kind: "providerTool",
+					view: providerToolView(content),
+					collapsed: toggles.get(i) ?? content.status !== "failed",
+				});
 			}
 		}
 		// What the turn's reads showed the agent: a gallery on a native host, the images inline on a terminal.
@@ -625,7 +642,7 @@ export function AssistantMessageBlock(props: { model: AssistantMessageModel }): 
 				} else model.onAction?.(act);
 			}}
 			onToggle={(collapsed, event) => {
-				if (!event.key.startsWith("k")) return;
+				if (!event.key.startsWith("k") && !event.key.startsWith("p")) return;
 				const index = Number(event.key.slice(1));
 				if (!Number.isInteger(index)) return;
 				const next = new Map(toggled());
@@ -899,6 +916,13 @@ function ReplyPart(props: {
 				}}
 			</col>
 		);
+	}
+	if (kind === "providerTool") {
+		const tool = (): Extract<Part, { kind: "providerTool" }> | undefined => {
+			const part = props.part();
+			return part?.kind === "providerTool" ? part : undefined;
+		};
+		return <ProviderToolNode slot={slot} view={() => tool()?.view} collapsed={() => tool()?.collapsed ?? true} />;
 	}
 	if (initial?.kind === "reads") {
 		return (

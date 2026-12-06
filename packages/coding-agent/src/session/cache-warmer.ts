@@ -256,6 +256,7 @@ function isGenerationEvent(event: AssistantMessageEvent): boolean {
 		case "thinking_start":
 		case "toolcall_start":
 		case "image_end":
+		case "providertool_update":
 			return true;
 		case "text_delta":
 		case "thinking_delta":

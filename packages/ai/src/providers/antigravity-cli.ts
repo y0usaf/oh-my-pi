@@ -3,21 +3,36 @@
  * stream calls. An MCP request parks at each tool boundary until the next
  * stream call supplies its result. Authentication is staged into an isolated
  * agy credential directory; inference always runs through the official CLI.
+ * With `agent: "native"` the CLI runs Google's own agent instead, one user turn
+ * per stream call (see `antigravity-cli/native-host.ts`).
  */
 import * as path from "node:path";
 import type { Effort } from "@oh-my-pi/pi-catalog/effort";
+import { logger } from "@oh-my-pi/pi-utils";
 import * as AIError from "../error";
-import type { Context, Model, StreamFunction, StreamOptions } from "../types";
+import type {
+	AntigravityAgentMode,
+	Context,
+	Model,
+	ProviderPermissionHandler,
+	StreamFunction,
+	StreamOptions,
+} from "../types";
 import { AssistantMessageEventStream } from "../utils/event-stream";
 import { agyGeminiDir } from "./antigravity-cli/binary";
 import { agyCredentialKey, agyCredentialVersion, stageAgyCredentials } from "./antigravity-cli/credentials";
 import { AgyHost } from "./antigravity-cli/host";
+import { type AgyNativeStepOptions, AgyNativeHost } from "./antigravity-cli/native-host";
 import { StepWriter } from "./antigravity-cli/step-writer";
 
 /** Per-request settings supported by the ACP transport. */
 export interface AntigravityCliOptions extends StreamOptions {
 	/** Selected model's native `thought_level`. */
 	reasoning?: Effort;
+	/** `native` runs Google's own agent instead of omp's tool bridge (`bridge`, the default). */
+	agent?: AntigravityAgentMode;
+	/** Answers the native agent's permission requests; absent, each is rejected. */
+	onPermission?: ProviderPermissionHandler;
 }
 
 interface RetainedHost {
@@ -67,6 +82,10 @@ async function runStep(
 		signal: options.signal,
 		credentialVersion: agyCredentialVersion(options.apiKey),
 	};
+	if (options.agent === "native") {
+		await runNativeStep(model, context, options, writer, directory, account, stepOptions);
+		return;
+	}
 	const sessions = options.providerSessionState;
 	const key = `antigravity-acp:${account}:${options.sessionId ?? "default"}`;
 	if (sessions) {
@@ -108,6 +127,40 @@ async function runStep(
 			implicitSessions.delete(implicitKey);
 			await host.dispose();
 		}
+	}
+}
+
+/**
+ * Google's own agent keeps its history in one ACP session per omp session. Without a
+ * retained host (SDK callers without session state) a turn still resumes the session the
+ * transcript's last native turn recorded, then the host is released.
+ */
+async function runNativeStep(
+	model: Model<"antigravity-acp">,
+	context: Context,
+	options: AntigravityCliOptions,
+	writer: StepWriter,
+	directory: string,
+	account: string,
+	stepOptions: Omit<AgyNativeStepOptions, "onPermission">,
+): Promise<void> {
+	const native = { ...stepOptions, onPermission: options.onPermission };
+	const sessions = options.providerSessionState;
+	if (sessions && options.sessionId) {
+		const key = `antigravity-agent:${account}:${options.sessionId}`;
+		const existing = sessions.get(key);
+		const host = existing instanceof AgyNativeHost ? existing : new AgyNativeHost(directory);
+		if (host !== existing) sessions.set(key, host);
+		await host.step(model, context, native, writer);
+		return;
+	}
+	const host = new AgyNativeHost(directory);
+	try {
+		await host.step(model, context, native, writer);
+	} finally {
+		await host
+			.dispose()
+			.catch(error => logger.debug("Antigravity CLI did not exit cleanly", { error: String(error) }));
 	}
 }
 

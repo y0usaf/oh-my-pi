@@ -12,6 +12,7 @@ import type {
 	Effort,
 	ImageContent,
 	Model,
+	ProviderToolContent,
 	TextContent,
 	ThinkingContent,
 	ToolExample,
@@ -790,7 +791,8 @@ type DeltaOf<Type extends AssistantMessageEvent["type"]> = WithoutPartial<
  * `assistantMessageEvent` of a delta `message_update`: `*_delta` carries only the increment; a `*_start` carries the
  * shell of the block it opened (`partial.content[contentIndex]` with its text, thinking, or tool arguments emptied, so
  * the deltas that follow apply cleanly); `text_end`/`thinking_end` carry the rest of the block (everything but the text
- * their `content` already holds); `image_end` and `toolcall_end` carry the whole block as `content` / `toolCall`. A
+ * their `content` already holds); `image_end` and `toolcall_end` carry the whole block as `content` / `toolCall`, and
+ * `providertool_update` the whole replacement block as `block`. A
  * re-`start` carries the whole message it restarts from; that snapshot may already be ahead of the stream, so each
  * block's `*_end` is authoritative. `block` is absent only if the provider's `contentIndex` points at no block.
  */
@@ -799,6 +801,7 @@ export type RpcDeltaAssistantMessageEvent =
 	| (DeltaOf<"text_start" | "thinking_start" | "toolcall_start"> & { block?: AssistantMessage["content"][number] })
 	| (DeltaOf<"text_end"> & { block?: Omit<TextContent, "text"> })
 	| (DeltaOf<"thinking_end"> & { block?: Omit<ThinkingContent, "thinking"> })
+	| (DeltaOf<"providertool_update"> & { block?: ProviderToolContent })
 	| (DeltaOf<"start"> & { message: AssistantMessage })
 	| Extract<AssistantMessageEvent, { type: "done" | "error" }>;
 

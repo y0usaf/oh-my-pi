@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Added `providers.antigravity-cli.agent: native` to run Google's own Antigravity agent for Antigravity CLI models: the transcript and ACP clients show its tools, diffs and plan, its permission requests go through `tools.approvalMode` and `tools.approval.antigravity`, and omp tools, compaction and subagents are off for those models
+
 ## [19.4.7] - 2026-12-06
 
 ### Added

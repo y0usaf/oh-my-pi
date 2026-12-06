@@ -595,6 +595,7 @@ function isActionableContent(content: AssistantMessage["content"][number] | unde
 		case "image":
 		case "redactedThinking":
 		case "anthropicServerTool":
+		case "providerTool":
 			return true;
 		case "text":
 			return hasText(content);
@@ -607,7 +608,12 @@ function isActionableContent(content: AssistantMessage["content"][number] | unde
 
 /** Output the user or the agent loop can act on: reasoning alone does not count. */
 function isDeliverableContent(content: AssistantMessage["content"][number] | undefined): boolean {
-	return content?.type === "toolCall" || content?.type === "image" || (content?.type === "text" && hasText(content));
+	return (
+		content?.type === "toolCall" ||
+		content?.type === "providerTool" ||
+		content?.type === "image" ||
+		(content?.type === "text" && hasText(content))
+	);
 }
 
 /** A `stop`/`toolUse` turn that produced nothing actionable. Any other stop

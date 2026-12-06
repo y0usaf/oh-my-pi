@@ -1406,6 +1406,9 @@ export function transformMessages<TApi extends Api>(
 					return [];
 				}
 
+				// The provider-run agent that executed it keeps its result; no request replays it.
+				if (block.type === "providerTool") return [];
+
 				if (block.type === "anthropicServerTool") {
 					// Anthropic requires native server-tool calls and results to be
 					// replayed unchanged. They are meaningful only to the provider

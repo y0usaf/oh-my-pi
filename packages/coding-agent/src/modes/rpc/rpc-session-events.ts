@@ -67,6 +67,12 @@ function toDelta(event: AssistantMessageEvent): RpcDeltaAssistantMessageEvent {
 			const { partial: _partial, ...rest } = event;
 			return rest;
 		}
+		case "providertool_update": {
+			// Replaced in place, so the whole block rides along.
+			const { partial, ...rest } = event;
+			const block = partial.content[event.contentIndex];
+			return block?.type === "providerTool" ? { ...rest, block } : rest;
+		}
 		default: {
 			const { partial, ...rest } = event;
 			const block = openedBlock(partial.content[event.contentIndex]);

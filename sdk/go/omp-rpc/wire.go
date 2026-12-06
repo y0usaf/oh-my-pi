@@ -313,6 +313,104 @@ func (v AnthropicServerToolContent) MarshalJSON() ([]byte, error) {
 	return encodeObject(plain(v), `"type":"anthropicServerTool"`, v.Extra)
 }
 
+type ProviderToolDiff struct {
+	Path    string  `json:"path"`
+	NewText string  `json:"newText"`
+	OldText *string `json:"oldText,omitempty"`
+	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
+	// Encoding writes them back, over a declared field with the same key.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+func (v *ProviderToolDiff) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "ProviderToolDiff", v.decodeFrom)
+}
+
+func (v *ProviderToolDiff) decodeFrom(raw map[string]json.RawMessage) error {
+	var out ProviderToolDiff
+	d := fieldDecoder{raw: raw, owner: "ProviderToolDiff", open: true}
+	d.required("path", &out.Path)
+	d.required("newText", &out.NewText)
+	d.optional("oldText", &out.OldText)
+	out.Extra = d.rest()
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+func (v ProviderToolDiff) MarshalJSON() ([]byte, error) {
+	type plain ProviderToolDiff
+	return encodeObject(plain(v), "", v.Extra)
+}
+
+// Tool activity an agent run by the provider executed itself; display-only, never executed by omp.
+type ProviderToolContent struct {
+	ID     string                     `json:"id"`
+	Title  string                     `json:"title"`
+	Status ProviderToolContentStatus  `json:"status"`
+	Kind   *string                    `json:"kind,omitempty"`
+	Input  map[string]json.RawMessage `json:"input,omitempty"`
+	Output *string                    `json:"output,omitempty"`
+	Diffs  []ProviderToolDiff         `json:"diffs,omitempty"`
+	Paths  []string                   `json:"paths,omitempty"`
+	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
+	// Encoding writes them back, over a declared field with the same key.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+func (v *ProviderToolContent) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "ProviderToolContent", v.decodeFrom)
+}
+
+func (v *ProviderToolContent) decodeFrom(raw map[string]json.RawMessage) error {
+	var out ProviderToolContent
+	d := fieldDecoder{raw: raw, owner: "ProviderToolContent", open: true}
+	d.constant("type", "providerTool")
+	d.required("id", &out.ID)
+	d.required("title", &out.Title)
+	d.required("status", &out.Status)
+	d.optional("kind", &out.Kind)
+	d.optional("input", &out.Input)
+	d.optional("output", &out.Output)
+	d.optional("diffs", &out.Diffs)
+	d.optional("paths", &out.Paths)
+	out.Extra = d.rest()
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+func (v ProviderToolContent) MarshalJSON() ([]byte, error) {
+	type plain ProviderToolContent
+	return encodeObject(plain(v), `"type":"providerTool"`, v.Extra)
+}
+
+type ProviderToolContentStatus string
+
+const (
+	ProviderToolContentStatusPending    ProviderToolContentStatus = "pending"
+	ProviderToolContentStatusInProgress ProviderToolContentStatus = "in_progress"
+	ProviderToolContentStatusCompleted  ProviderToolContentStatus = "completed"
+	ProviderToolContentStatusFailed     ProviderToolContentStatus = "failed"
+)
+
+func (v *ProviderToolContentStatus) UnmarshalJSON(data []byte) error {
+	s, err := decodeString(data, "ProviderToolContentStatus")
+	if err != nil {
+		return err
+	}
+	switch value := ProviderToolContentStatus(s); value {
+	case ProviderToolContentStatusPending, ProviderToolContentStatusInProgress, ProviderToolContentStatusCompleted, ProviderToolContentStatusFailed:
+		*v = value
+		return nil
+	}
+	return unknownValue("ProviderToolContentStatus", s)
+}
+
 type UserContent struct {
 	// Value holds one variant, chosen by "type" on decode.
 	Value UserContentVariant
@@ -405,6 +503,7 @@ func (ThinkingContent) isAssistantContent()            {}
 func (RedactedThinkingContent) isAssistantContent()    {}
 func (FallbackContent) isAssistantContent()            {}
 func (AnthropicServerToolContent) isAssistantContent() {}
+func (ProviderToolContent) isAssistantContent()        {}
 func (ImageContent) isAssistantContent()               {}
 func (ToolCall) isAssistantContent()                   {}
 
@@ -433,6 +532,8 @@ func (v *AssistantContent) decodeFrom(raw map[string]json.RawMessage) error {
 		value, err = decodeVariant[FallbackContent](raw)
 	case "anthropicServerTool":
 		value, err = decodeVariant[AnthropicServerToolContent](raw)
+	case "providerTool":
+		value, err = decodeVariant[ProviderToolContent](raw)
 	case "image":
 		value, err = decodeVariant[ImageContent](raw)
 	case "toolCall":
@@ -1519,6 +1620,38 @@ func (v AssistantToolCallEndEvent) MarshalJSON() ([]byte, error) {
 	return encodeObject(plain(v), `"type":"toolcall_end"`, v.Extra)
 }
 
+// A provider-executed tool block was added or replaced in place.
+type AssistantProviderToolUpdateEvent struct {
+	ContentIndex int64            `json:"contentIndex"`
+	Partial      AssistantMessage `json:"partial"`
+	// Extra holds undeclared keys and declared keys whose value did not decode (that field stays zero).
+	// Encoding writes them back, over a declared field with the same key.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+func (v *AssistantProviderToolUpdateEvent) UnmarshalJSON(data []byte) error {
+	return decodeWith(data, "AssistantProviderToolUpdateEvent", v.decodeFrom)
+}
+
+func (v *AssistantProviderToolUpdateEvent) decodeFrom(raw map[string]json.RawMessage) error {
+	var out AssistantProviderToolUpdateEvent
+	d := fieldDecoder{raw: raw, owner: "AssistantProviderToolUpdateEvent", open: true}
+	d.constant("type", "providertool_update")
+	d.required("contentIndex", &out.ContentIndex)
+	d.required("partial", &out.Partial)
+	out.Extra = d.rest()
+	if d.err != nil {
+		return d.err
+	}
+	*v = out
+	return nil
+}
+
+func (v AssistantProviderToolUpdateEvent) MarshalJSON() ([]byte, error) {
+	type plain AssistantProviderToolUpdateEvent
+	return encodeObject(plain(v), `"type":"providertool_update"`, v.Extra)
+}
+
 type AssistantDoneEvent struct {
 	Reason  AssistantDoneEventReason `json:"reason"`
 	Message AssistantMessage         `json:"message"`
@@ -1633,19 +1766,20 @@ type AssistantMessageEventVariant interface {
 	isAssistantMessageEvent()
 }
 
-func (AssistantStartEvent) isAssistantMessageEvent()         {}
-func (AssistantTextStartEvent) isAssistantMessageEvent()     {}
-func (AssistantTextDeltaEvent) isAssistantMessageEvent()     {}
-func (AssistantTextEndEvent) isAssistantMessageEvent()       {}
-func (AssistantThinkingStartEvent) isAssistantMessageEvent() {}
-func (AssistantThinkingDeltaEvent) isAssistantMessageEvent() {}
-func (AssistantThinkingEndEvent) isAssistantMessageEvent()   {}
-func (AssistantImageEndEvent) isAssistantMessageEvent()      {}
-func (AssistantToolCallStartEvent) isAssistantMessageEvent() {}
-func (AssistantToolCallDeltaEvent) isAssistantMessageEvent() {}
-func (AssistantToolCallEndEvent) isAssistantMessageEvent()   {}
-func (AssistantDoneEvent) isAssistantMessageEvent()          {}
-func (AssistantErrorEvent) isAssistantMessageEvent()         {}
+func (AssistantStartEvent) isAssistantMessageEvent()              {}
+func (AssistantTextStartEvent) isAssistantMessageEvent()          {}
+func (AssistantTextDeltaEvent) isAssistantMessageEvent()          {}
+func (AssistantTextEndEvent) isAssistantMessageEvent()            {}
+func (AssistantThinkingStartEvent) isAssistantMessageEvent()      {}
+func (AssistantThinkingDeltaEvent) isAssistantMessageEvent()      {}
+func (AssistantThinkingEndEvent) isAssistantMessageEvent()        {}
+func (AssistantImageEndEvent) isAssistantMessageEvent()           {}
+func (AssistantToolCallStartEvent) isAssistantMessageEvent()      {}
+func (AssistantToolCallDeltaEvent) isAssistantMessageEvent()      {}
+func (AssistantToolCallEndEvent) isAssistantMessageEvent()        {}
+func (AssistantProviderToolUpdateEvent) isAssistantMessageEvent() {}
+func (AssistantDoneEvent) isAssistantMessageEvent()               {}
+func (AssistantErrorEvent) isAssistantMessageEvent()              {}
 
 func (v AssistantMessageEvent) MarshalJSON() ([]byte, error) {
 	return encodeVariant("AssistantMessageEvent", v.Value)
@@ -1684,6 +1818,8 @@ func (v *AssistantMessageEvent) decodeFrom(raw map[string]json.RawMessage) error
 		value, err = decodeVariant[AssistantToolCallDeltaEvent](raw)
 	case "toolcall_end":
 		value, err = decodeVariant[AssistantToolCallEndEvent](raw)
+	case "providertool_update":
+		value, err = decodeVariant[AssistantProviderToolUpdateEvent](raw)
 	case "done":
 		value, err = decodeVariant[AssistantDoneEvent](raw)
 	case "error":

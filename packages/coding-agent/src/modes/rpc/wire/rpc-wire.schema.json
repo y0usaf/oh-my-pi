@@ -1076,6 +1076,79 @@
 			],
 			"x-open": true
 		},
+		"ProviderToolDiff": {
+			"type": "object",
+			"properties": {
+				"path": {
+					"type": "string"
+				},
+				"newText": {
+					"type": "string"
+				},
+				"oldText": {
+					"type": "string"
+				}
+			},
+			"required": [
+				"path",
+				"newText"
+			],
+			"x-open": true
+		},
+		"ProviderToolContent": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"const": "providerTool"
+				},
+				"id": {
+					"type": "string"
+				},
+				"title": {
+					"type": "string"
+				},
+				"status": {
+					"enum": [
+						"pending",
+						"in_progress",
+						"completed",
+						"failed"
+					],
+					"type": "string"
+				},
+				"kind": {
+					"type": "string"
+				},
+				"input": {
+					"type": "object",
+					"properties": {},
+					"additionalProperties": {}
+				},
+				"output": {
+					"type": "string"
+				},
+				"diffs": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/ProviderToolDiff"
+					}
+				},
+				"paths": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				}
+			},
+			"required": [
+				"type",
+				"id",
+				"title",
+				"status"
+			],
+			"description": "Tool activity an agent run by the provider executed itself; display-only, never executed by omp.",
+			"x-open": true
+		},
 		"UserContent": {
 			"anyOf": [
 				{
@@ -1116,6 +1189,9 @@
 				},
 				{
 					"$ref": "#/$defs/AnthropicServerToolContent"
+				},
+				{
+					"$ref": "#/$defs/ProviderToolContent"
 				},
 				{
 					"$ref": "#/$defs/ImageContent"
@@ -2000,6 +2076,27 @@
 			],
 			"x-open": true
 		},
+		"AssistantProviderToolUpdateEvent": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"const": "providertool_update"
+				},
+				"contentIndex": {
+					"type": "integer"
+				},
+				"partial": {
+					"$ref": "#/$defs/AssistantMessage"
+				}
+			},
+			"required": [
+				"type",
+				"contentIndex",
+				"partial"
+			],
+			"description": "A provider-executed tool block was added or replaced in place.",
+			"x-open": true
+		},
 		"AssistantDoneEvent": {
 			"type": "object",
 			"properties": {
@@ -2083,6 +2180,9 @@
 				},
 				{
 					"$ref": "#/$defs/AssistantToolCallEndEvent"
+				},
+				{
+					"$ref": "#/$defs/AssistantProviderToolUpdateEvent"
 				},
 				{
 					"$ref": "#/$defs/AssistantDoneEvent"

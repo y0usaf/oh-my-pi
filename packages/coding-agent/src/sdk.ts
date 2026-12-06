@@ -309,6 +309,11 @@ import {
 import { SessionModelRestoreError } from "./session/model-restore-error";
 import { resolvePrewalkTarget } from "./session/prewalk-target";
 import { createSettingsAwareStreamFn } from "./session/settings-stream-fn";
+import {
+	ANTIGRAVITY_AGENT_NOTICE,
+	antigravityAgentStreamOptions,
+	runsAntigravityAgent,
+} from "./session/antigravity-agent";
 import { SettingsToolCallLoopGuard } from "./session/settings-tool-call-loop-guard";
 import { SnapcompactInlineTransformer } from "./session/snapcompact-inline";
 import { createSnapcompactSavingsRecorder } from "./session/snapcompact-savings-journal";
@@ -5189,7 +5194,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// One transform per conversation: the date/cwd reminder remembers what each
 		// conversation was sent, so the main loop and every advisor get their own.
 		// Only the main loop journals its reminders in the session.
-		const createTransformProviderContext = (journal?: DateCwdReminderJournal) => {
+		const createTransformProviderContext = (journal?: DateCwdReminderJournal, mainLoop = false) => {
 			const dateCwdReminder = new DateCwdReminderInjector(journal);
 			return async (context: Context, transformModel: Model, signal?: AbortSignal): Promise<Context> => {
 				// First, so the obfuscator also redacts secrets a description read off an image.
@@ -5211,6 +5216,9 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				transformed = await blobBroker.decorateContext(transformed, transformModel);
 				// Byte budget after decoration: URL/file-referenced images carry no inline bytes.
 				transformed = clampProviderContextImageBytes(transformed, transformModel);
+				// Google's own agent gets the user's words only; the reminder is omp's prompt.
+				if (mainLoop && (options.taskDepth ?? 0) === 0 && runsAntigravityAgent(settings, transformModel))
+					return transformed;
 				// Keep per-request volatility out of the system prompt: the date/cwd
 				// reminder rides on the first user turn so open-weight providers keep
 				// their tool-schema prefix cache (#7404).
@@ -5223,6 +5231,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		};
 		const transformProviderContext = createTransformProviderContext(
 			createSessionDateCwdReminderJournal(sessionManager),
+			true,
 		);
 		const onPayload = async (payload: unknown, model?: Model, signal?: AbortSignal) => {
 			return await extensionRunner.emitBeforeProviderRequest(payload, model, signal);
@@ -5273,6 +5282,7 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 		// One-shot launch-latency marker: fired the first time the loop dispatches
 		// a chat request to the provider transport. See onFirstChatDispatch.
 		let notifyFirstChatDispatch = options.onFirstChatDispatch;
+		let antigravityAgentNoticeShown = false;
 		// Shared, settings-aware stream wrapper used by the main agent, advisor,
 		// and side-channel requests (`/btw`, `/omfg`, IRC auto-replies, handoff).
 		// Keeps OpenRouter sticky-routing variants, in-flight caps,
@@ -5476,8 +5486,18 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				// slot: the prompt cache entry's lifetime starts there, not here.
 				const onPayload = merged.onPayload;
 				mainRequestProvider = streamModel.provider;
+				// Only this session's own turns hand the loop to Google's agent; cache warming
+				// and side requests below keep the bridge.
+				const antigravityAgent = antigravityAgentStreamOptions(settings, streamModel, options.taskDepth ?? 0, () =>
+					toolContextStore.getContext(),
+				);
+				if (antigravityAgent.antigravityAgent && !antigravityAgentNoticeShown) {
+					antigravityAgentNoticeShown = true;
+					session?.emitNotice("info", ANTIGRAVITY_AGENT_NOTICE, "antigravity-agent");
+				}
 				const stream = primaryStreamFn(streamModel, context, {
 					...merged,
+					...antigravityAgent,
 					...(fallbackCreditRedemption !== undefined ? { fallbackCreditRedemption } : {}),
 					onPayload: (payload, payloadModel, signal) => {
 						session.markPromptCacheDispatched(context);

@@ -258,6 +258,25 @@ class AnthropicServerToolContent(TypedDict):
     block: JsonObject
 
 
+class ProviderToolDiff(TypedDict):
+    path: str
+    newText: str
+    oldText: NotRequired[str]
+
+
+class ProviderToolContent(TypedDict):
+    """Tool activity an agent run by the provider executed itself; display-only, never executed by omp."""
+    type: Literal["providerTool"]
+    id: str
+    title: str
+    status: Literal["pending", "in_progress", "completed", "failed"]
+    kind: NotRequired[str]
+    input: NotRequired[JsonObject]
+    output: NotRequired[str]
+    diffs: NotRequired[list[ProviderToolDiff]]
+    paths: NotRequired[list[str]]
+
+
 class UsageCost(TypedDict):
     input: float
     output: float
@@ -495,6 +514,13 @@ class AssistantToolCallEndEvent(TypedDict):
     type: Literal["toolcall_end"]
     contentIndex: int
     toolCall: ToolCall
+    partial: AssistantMessage
+
+
+class AssistantProviderToolUpdateEvent(TypedDict):
+    """A provider-executed tool block was added or replaced in place."""
+    type: Literal["providertool_update"]
+    contentIndex: int
     partial: AssistantMessage
 
 
@@ -1834,14 +1860,14 @@ class LogoutResult:
 UserContent: TypeAlias = TextContent | ImageContent
 
 
-AssistantContent: TypeAlias = TextContent | ThinkingContent | RedactedThinkingContent | FallbackContent | AnthropicServerToolContent | ImageContent | ToolCall
+AssistantContent: TypeAlias = TextContent | ThinkingContent | RedactedThinkingContent | FallbackContent | AnthropicServerToolContent | ProviderToolContent | ImageContent | ToolCall
 
 
 AgentMessage: TypeAlias = UserMessage | DeveloperMessage | AssistantMessage | ToolResultMessage | BashExecutionMessage | PythonExecutionMessage | CustomMessage | HookMessage | BranchSummaryMessage | CompactionSummaryMessage | FileMentionMessage
 """A transcript message, discriminated by `role`."""
 
 
-AssistantMessageEvent: TypeAlias = AssistantStartEvent | AssistantTextStartEvent | AssistantTextDeltaEvent | AssistantTextEndEvent | AssistantThinkingStartEvent | AssistantThinkingDeltaEvent | AssistantThinkingEndEvent | AssistantImageEndEvent | AssistantToolCallStartEvent | AssistantToolCallDeltaEvent | AssistantToolCallEndEvent | AssistantDoneEvent | AssistantErrorEvent
+AssistantMessageEvent: TypeAlias = AssistantStartEvent | AssistantTextStartEvent | AssistantTextDeltaEvent | AssistantTextEndEvent | AssistantThinkingStartEvent | AssistantThinkingDeltaEvent | AssistantThinkingEndEvent | AssistantImageEndEvent | AssistantToolCallStartEvent | AssistantToolCallDeltaEvent | AssistantToolCallEndEvent | AssistantProviderToolUpdateEvent | AssistantDoneEvent | AssistantErrorEvent
 """Streaming update for one assistant message, discriminated by `type`."""
 
 
@@ -1887,6 +1913,14 @@ parse_fallback_content = cast("Decoder[FallbackContent]", open_record("type", fr
 
 parse_anthropic_server_tool_content = cast("Decoder[AnthropicServerToolContent]", open_record("type", frozenset({"anthropicServerTool"})))
 """Decodes a `AnthropicServerToolContent` open record: checks the discriminator and keeps every key."""
+
+
+parse_provider_tool_diff = cast("Decoder[ProviderToolDiff]", open_record(None, None))
+"""Decodes a `ProviderToolDiff` open record: checks the discriminator and keeps every key."""
+
+
+parse_provider_tool_content = cast("Decoder[ProviderToolContent]", open_record("type", frozenset({"providerTool"})))
+"""Decodes a `ProviderToolContent` open record: checks the discriminator and keeps every key."""
 
 
 parse_usage_cost = cast("Decoder[UsageCost]", open_record(None, None))
@@ -1993,6 +2027,10 @@ parse_assistant_tool_call_end_event = cast("Decoder[AssistantToolCallEndEvent]",
 """Decodes a `AssistantToolCallEndEvent` open record: checks the discriminator and keeps every key."""
 
 
+parse_assistant_provider_tool_update_event = cast("Decoder[AssistantProviderToolUpdateEvent]", open_record("type", frozenset({"providertool_update"})))
+"""Decodes a `AssistantProviderToolUpdateEvent` open record: checks the discriminator and keeps every key."""
+
+
 parse_assistant_done_event = cast("Decoder[AssistantDoneEvent]", open_record("type", frozenset({"done"})))
 """Decodes a `AssistantDoneEvent` open record: checks the discriminator and keeps every key."""
 
@@ -2009,7 +2047,7 @@ parse_user_content = cast("Decoder[UserContent]", open_record("type", frozenset(
 """Decodes a `UserContent` open record: checks the discriminator and keeps every key."""
 
 
-parse_assistant_content = cast("Decoder[AssistantContent]", open_record("type", frozenset({"text", "thinking", "redactedThinking", "fallback", "anthropicServerTool", "image", "toolCall"})))
+parse_assistant_content = cast("Decoder[AssistantContent]", open_record("type", frozenset({"text", "thinking", "redactedThinking", "fallback", "anthropicServerTool", "providerTool", "image", "toolCall"})))
 """Decodes a `AssistantContent` open record: checks the discriminator and keeps every key."""
 
 
@@ -2017,7 +2055,7 @@ parse_agent_message = cast("Decoder[AgentMessage]", open_record("role", frozense
 """Decodes a `AgentMessage` open record: checks the discriminator and keeps every key."""
 
 
-parse_assistant_message_event = cast("Decoder[AssistantMessageEvent]", open_record("type", frozenset({"start", "text_start", "text_delta", "text_end", "thinking_start", "thinking_delta", "thinking_end", "image_end", "toolcall_start", "toolcall_delta", "toolcall_end", "done", "error"})))
+parse_assistant_message_event = cast("Decoder[AssistantMessageEvent]", open_record("type", frozenset({"start", "text_start", "text_delta", "text_end", "thinking_start", "thinking_delta", "thinking_end", "image_end", "toolcall_start", "toolcall_delta", "toolcall_end", "providertool_update", "done", "error"})))
 """Decodes a `AssistantMessageEvent` open record: checks the discriminator and keeps every key."""
 
 
@@ -4307,6 +4345,7 @@ __all__ = [
     "AssistantImageEndEvent",
     "AssistantMessage",
     "AssistantMessageEvent",
+    "AssistantProviderToolUpdateEvent",
     "AssistantStartEvent",
     "AssistantTextDeltaEvent",
     "AssistantTextEndEvent",
@@ -4424,6 +4463,8 @@ __all__ = [
     "PromptError",
     "PromptResultEvent",
     "PromptStatus",
+    "ProviderToolContent",
+    "ProviderToolDiff",
     "PythonExecutionMessage",
     "QueueMode",
     "QueueUpdateEvent",
@@ -4519,6 +4560,7 @@ __all__ = [
     "parse_assistant_image_end_event",
     "parse_assistant_message",
     "parse_assistant_message_event",
+    "parse_assistant_provider_tool_update_event",
     "parse_assistant_start_event",
     "parse_assistant_text_delta_event",
     "parse_assistant_text_end_event",
@@ -4617,6 +4659,8 @@ __all__ = [
     "parse_prompt_ack",
     "parse_prompt_error",
     "parse_prompt_result_event",
+    "parse_provider_tool_content",
+    "parse_provider_tool_diff",
     "parse_python_execution_message",
     "parse_queue_update_event",
     "parse_queued_messages_state",

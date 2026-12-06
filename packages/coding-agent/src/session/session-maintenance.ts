@@ -152,6 +152,7 @@ import {
 	cfgSnapcompactShape,
 } from "./context-settings";
 import { resolveModelCompactionSettings } from "./model-compaction-threshold";
+import { runsAntigravityAgent } from "./antigravity-agent";
 import { cfgProvidersOpenaiCodexDaybreak, cfgRetry } from "./settings";
 
 export type CompactionCheckResult = Readonly<{
@@ -1465,6 +1466,11 @@ export class SessionMaintenance {
 		}
 		if (background && (this.#host.isSessionTransitioning() || this.#host.isDisposed())) {
 			throw new ManualCompactionNoOpError("Conversation is changing; cannot compact");
+		}
+		if (runsAntigravityAgent(this.#host.settings, this.#model)) {
+			throw new ManualCompactionNoOpError(
+				"Google's Antigravity agent manages its own context; omp cannot compact it (providers.antigravity-cli.agent: native)",
+			);
 		}
 		// Modes that produce no LLM summary (snapcompact) have nothing to focus.
 		// Reject focus text loudly so programmatic callers don't silently lose

@@ -1,11 +1,20 @@
 /**
  * Emits one omp assistant message (a "step") from agy's ACP events: thinking
- * and text deltas, at most one tool call, then a terminal `done` or `error`.
+ * and text deltas, at most one tool call (or, for Google's own agent, the
+ * tools it ran itself), then a terminal `done` or `error`.
  */
 import type { PromptResponse } from "@oh-my-pi/pi-utils/acp";
 import type { FinalizeResult } from "../../error/finalize";
 import { applyFinalizeResult } from "../assistant-stream";
-import type { Api, AntigravityCliPayload, AssistantMessage, Model, ToolCall } from "../../types";
+import type {
+	AntigravityAgentPayload,
+	AntigravityCliPayload,
+	Api,
+	AssistantMessage,
+	Model,
+	ProviderToolContent,
+	ToolCall,
+} from "../../types";
 import type { AssistantMessageEventStream } from "../../utils/event-stream";
 
 export class StepWriter {
@@ -89,6 +98,20 @@ export class StepWriter {
 		this.#stream.push({ type: "toolcall_end", contentIndex, toolCall: call, partial: this.output });
 	}
 
+	/** Add a tool the provider's own agent runs, or replace the block with its id as the call progresses. */
+	providerTool(block: ProviderToolContent): void {
+		if (this.done) return;
+		const content = this.output.content;
+		let contentIndex = content.findIndex(existing => existing.type === "providerTool" && existing.id === block.id);
+		if (contentIndex < 0) {
+			this.#endText();
+			this.#endThinking();
+			content.push(block);
+			contentIndex = content.length - 1;
+		} else content[contentIndex] = block;
+		this.#stream.push({ type: "providertool_update", contentIndex, partial: this.output });
+	}
+
 	/**
 	 * Records occupied context; a turn end also carries the turn's token totals,
 	 * which agy reports only once for all of the turn's steps.
@@ -109,7 +132,7 @@ export class StepWriter {
 	}
 
 	/** Finish once, retaining the conversation fingerprint needed by the next request. */
-	finish(reason: "stop" | "length" | "toolUse", payload: AntigravityCliPayload): void {
+	finish(reason: "stop" | "length" | "toolUse", payload: AntigravityCliPayload | AntigravityAgentPayload): void {
 		if (this.done) return;
 		this.#endText();
 		this.#endThinking();

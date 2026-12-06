@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import type { ProviderToolContent } from "@oh-my-pi/pi-ai";
 import { INTENT_FIELD, toolIntentLabel } from "@oh-my-pi/pi-wire";
 import type {
 	SessionNotification,
@@ -19,6 +20,8 @@ import { canonicalizeMessage } from "../../session/transcript/thinking-display";
 interface MessageProgress {
 	textEmitted: boolean;
 	thoughtEmitted: boolean;
+	/** Provider-executed tool calls already announced with `tool_call`; later changes are `tool_call_update`s. */
+	providerTools?: Set<string>;
 }
 
 export interface AcpEventMapperOptions {
@@ -292,6 +295,14 @@ function mapAssistantMessageUpdate(
 					messageId: options.getMessageId?.(event.message),
 				}),
 			];
+		case "providertool_update": {
+			const block = event.assistantMessageEvent.partial.content[event.assistantMessageEvent.contentIndex];
+			if (block?.type !== "providerTool") return [];
+			const announced = progress ? (progress.providerTools ??= new Set()) : undefined;
+			const update = providerToolUpdate(block, announced?.has(block.id) === true);
+			announced?.add(block.id);
+			return [toSessionNotification(sessionId, update)];
+		}
 		case "text_delta":
 			sessionUpdate = "agent_message_chunk";
 			text = event.assistantMessageEvent.delta;
@@ -983,6 +994,42 @@ function extractEmbeddedResource(
 	}
 	const mimeType = extractStringProperty<BlobResourceLike>(resource, "mimeType");
 	return mimeType ? { uri, blob, mimeType } : { uri, blob };
+}
+
+const ACP_TOOL_KINDS: ReadonlySet<string> = new Set<ToolKind>([
+	"read",
+	"edit",
+	"delete",
+	"move",
+	"search",
+	"execute",
+	"think",
+	"fetch",
+	"switch_mode",
+	"other",
+]);
+
+/** A tool the provider's own agent ran, forwarded to the ACP client as the agent reported it. */
+function providerToolUpdate(block: ProviderToolContent, announced: boolean): SessionUpdate {
+	const content: ToolCallContent[] = [
+		...(block.output ? [textToolCallContent(block.output)] : []),
+		...(block.diffs ?? []).map((diff): ToolCallContent => ({
+			type: "diff",
+			path: diff.path,
+			oldText: diff.oldText ?? null,
+			newText: diff.newText,
+		})),
+	];
+	const call = {
+		toolCallId: block.id,
+		title: block.title,
+		kind: block.kind && ACP_TOOL_KINDS.has(block.kind) ? (block.kind as ToolKind) : "other",
+		status: block.status,
+		...(block.input ? { rawInput: block.input } : {}),
+		...(content.length > 0 ? { content } : {}),
+		...(block.paths?.length ? { locations: block.paths.map(path => ({ path })) } : {}),
+	};
+	return announced ? { sessionUpdate: "tool_call_update", ...call } : { sessionUpdate: "tool_call", ...call };
 }
 
 function textToolCallContent(text: string): ToolCallContent {

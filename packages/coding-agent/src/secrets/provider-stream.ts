@@ -188,6 +188,12 @@ class StreamProjector {
 			case "image_end": {
 				const view = this.#completeBlock(partial, contentIndex, event.content);
 				this.out.push({ ...event, content: view.content[contentIndex] as typeof event.content, partial: view });
+				return;
+			}
+			case "providertool_update": {
+				// Each update replaces the whole block, so it is masked as a finished one.
+				if (source?.type !== "providerTool") return;
+				this.out.push({ ...event, partial: this.#completeBlock(partial, contentIndex, { ...source }) });
 			}
 		}
 	}
@@ -533,6 +539,12 @@ export function maskAssistantMessage(
 								: maskTextFields(native.content, ["message"], redact);
 						if (content !== native.content) projected = { ...block, block: { ...native, content } };
 					}
+					break;
+				}
+				case "providerTool": {
+					const { type, id, ...fields } = block;
+					const masked = redactData(fields);
+					if (masked !== fields) projected = { ...masked, type, id };
 					break;
 				}
 				case "image": {

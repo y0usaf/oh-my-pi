@@ -243,6 +243,11 @@ function appendRawMessage(lines: string[], message: AgentMessage, includeThinkin
 					// only copy of research from before the rollover.
 					lines.push(`#### server tool: ${block.block.type}`);
 					lines.push(jsonFence(JSON.stringify(block.block, null, 2) ?? "null"));
+				} else if (block.type === "providerTool") {
+					lines.push(`#### run by the provider: ${block.title} (${block.id}) [${block.status}]`);
+					if (block.input) lines.push(jsonFence(JSON.stringify(block.input, null, 2) ?? "null"));
+					if (block.output) lines.push(block.output);
+					for (const diff of block.diffs ?? []) lines.push(`[changed ${diff.path}]`);
 				} else if (block.type === "image") {
 					// Metadata only: base64 bytes are not recoverable text and would
 					// dominate the rendered history.

@@ -442,6 +442,13 @@ function snapshotAssistantContentBlock(block: AssistantContentBlock): AssistantC
 			return { ...block };
 		case "anthropicServerTool":
 			return { ...block, block: cloneJsonTree(block.block) };
+		case "providerTool":
+			return {
+				...block,
+				...(block.input ? { input: cloneJsonTree(block.input) } : {}),
+				...(block.diffs ? { diffs: block.diffs.map(diff => ({ ...diff })) } : {}),
+				...(block.paths ? { paths: [...block.paths] } : {}),
+			};
 		case "fallback":
 			return { ...block, from: { ...block.from }, to: { ...block.to } };
 		case "toolCall": {
@@ -556,6 +563,7 @@ function snapshotAssistantMessageEvent(
 		case "thinking_end":
 		case "toolcall_start":
 		case "toolcall_delta":
+		case "providertool_update":
 			return { ...event, partial: partialSnapshot ?? snapshotAssistantMessage(event.partial) };
 		case "toolcall_end":
 			return {
@@ -2651,6 +2659,7 @@ async function streamAssistantResponse(
 						case "toolcall_start":
 						case "toolcall_delta":
 						case "toolcall_end":
+						case "providertool_update":
 							if (partialMessage) {
 								if (event.type === "toolcall_start" && speculationCoordinator && speculationPlansFromStream) {
 									// Stream sessions plan from pre-transform arguments: with a

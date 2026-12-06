@@ -1350,6 +1350,33 @@ export const cfgProvidersMuseCodeStoreResponses = register({
 // directly (titles, commit messages, memories) follow the setting.
 effect(cfgProvidersMuseCodeStoreResponses, enabled => configureProviderStoreResponses({ "muse-code": enabled }));
 
+export const cfgProvidersAntigravityCliAgent = register({
+	id: "providers.antigravity-cli.agent",
+	type: "enum",
+	values: ["bridge", "native"] as const,
+	default: "bridge",
+	ui: {
+		tab: "providers",
+		group: "Protocol",
+		label: "Antigravity CLI Agent",
+		description:
+			"Which agent Antigravity CLI models run: omp's own loop with agy as the model, or Google's own Antigravity agent with its tools and history",
+		options: [
+			{
+				value: "bridge",
+				label: "omp (bridge)",
+				description: "omp's prompt, tools, compaction and subagents; agy only answers as the model",
+			},
+			{
+				value: "native",
+				label: "Google's agent",
+				description:
+					"Google's prompt, tools, skills and MCP servers; omp shows its work and asks before it acts per tools.approvalMode. omp tools, compaction and subagents are off",
+			},
+		],
+	},
+});
+
 export const cfgProvidersOpenaiCodexDaybreak = register({
 	id: "providers.openai-codex.daybreak",
 	type: "boolean",

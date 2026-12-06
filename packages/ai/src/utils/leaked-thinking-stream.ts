@@ -41,6 +41,7 @@ import type {
 	AnthropicServerToolContent,
 	AssistantMessage,
 	ImageContent,
+	ProviderToolContent,
 	StopReason,
 	TextContent,
 	ThinkingContent,
@@ -138,6 +139,12 @@ export function wrapLeakedThinkingStream(
 						projector ??= new LeakedThinkingProjector(out, event.partial, options);
 						projector.image(event.contentIndex, event.content);
 						break;
+					case "providertool_update": {
+						projector ??= new LeakedThinkingProjector(out, event.partial, options);
+						const block = event.partial.content[event.contentIndex];
+						if (block?.type === "providerTool") projector.providerTool(event.contentIndex, block);
+						break;
+					}
 					case "toolcall_start": {
 						projector ??= new LeakedThinkingProjector(out, event.partial, options);
 						const block = event.partial.content[event.contentIndex];
@@ -223,6 +230,8 @@ class LeakedThinkingProjector {
 	#textBlocksBySource = new Map<number, TextContent[]>();
 	/** Forwarded native tool calls, keyed by the inner stream's `contentIndex`. */
 	#toolBlocks = new Map<number, { index: number; block: StreamingToolCall }>();
+	/** Projected provider-executed tool blocks, keyed by the inner stream's `contentIndex`. */
+	#providerToolBlocks = new Map<number, number>();
 	/** Projected native thinking blocks, keyed by the inner stream's `contentIndex`. */
 	#thinkingBlocks = new Map<number, number>();
 	/** Native thinking blocks whose projected `thinking_end` awaits the source end event. */
@@ -350,6 +359,22 @@ class LeakedThinkingProjector {
 			content,
 			partial: this.#partial,
 		});
+	}
+
+	/** Forward a provider-executed tool block, replacing its earlier projection when it updates in place. */
+	providerTool(srcIndex: number, source: ProviderToolContent): void {
+		const block = { ...source };
+		let index = this.#providerToolBlocks.get(srcIndex);
+		if (index === undefined) {
+			this.#flushHealer();
+			this.#closeText();
+			this.#closeThinking();
+			this.#partial.content.push(block);
+			index = this.#partial.content.length - 1;
+			this.#providerToolBlocks.set(srcIndex, index);
+		} else this.#partial.content[index] = block;
+		this.#anchor(index, srcIndex);
+		this.#out.push({ type: "providertool_update", contentIndex: index, partial: this.#partial });
 	}
 
 	/**

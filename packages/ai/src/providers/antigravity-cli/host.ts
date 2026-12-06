@@ -58,11 +58,11 @@ const HOLD_LIMIT_MS = 165_000;
 const CANCEL_TIMEOUT_MS = 5_000;
 const MCP_TOOL_NAME = /\bmcp_ide-tools_(\S+)/;
 // agy <1.5.14 streams its own retry attempts as a line of agent text; anchored so prose mentioning an API error stays text.
-const RETRY_NOTICE = /(?:^|\n)[^\S\n]*(?:⚠\uFE0F?[^\S\n]*)?API error \(attempt \d+\):[^\S\n]*([^\n]+)/;
+export const RETRY_NOTICE = /(?:^|\n)[^\S\n]*(?:⚠\uFE0F?[^\S\n]*)?API error \(attempt \d+\):[^\S\n]*([^\n]+)/;
 // agy ≥1.5.14 retries silently and ends a turn whose retries all failed with one "⚠ <error>" line.
-const FINAL_NOTICE = /^\s*⚠\uFE0F?[^\S\n]*([^\n]+?)\s*$/;
+export const FINAL_NOTICE = /^\s*⚠\uFE0F?[^\S\n]*([^\n]+?)\s*$/;
 // A trailing warning line, withheld until the turn either continues or ends on it.
-const TRAILING_WARNING = /(?<=^|\n)[^\S\n]*⚠[^\n]*\s*$/;
+export const TRAILING_WARNING = /(?<=^|\n)[^\S\n]*⚠[^\n]*\s*$/;
 const QUOTA_EXHAUSTED = /\bRESOURCE_EXHAUSTED\b|\bcode 429\b|\b[Qq]uota reached\b/;
 const NOTICE_MARK = /^[^\S\n]*(?:⚠\uFE0F?[^\S\n]*)?/;
 const NOTICE_HEAD = "API error (attempt ";
@@ -946,12 +946,12 @@ function systemMeta(system: string): Record<string, unknown> {
 	return { antigravity: { systemPrompt: { append: system } } };
 }
 
-function thoughtLevel(options: SessionConfigOption[] | null | undefined): string | undefined {
+export function thoughtLevel(options: SessionConfigOption[] | null | undefined): string | undefined {
 	const option = options?.find(candidate => candidate.id === "thought_level");
 	return option?.type === "select" ? option.currentValue : undefined;
 }
 
-function modelValues(options: SessionConfigOption[] | null | undefined): string[] | undefined {
+export function modelValues(options: SessionConfigOption[] | null | undefined): string[] | undefined {
 	const option = options?.find(candidate => candidate.id === "model");
 	return option?.type === "select" ? option.options.map(choice => choice.value) : undefined;
 }
@@ -963,7 +963,7 @@ function modelValues(options: SessionConfigOption[] | null | undefined): string[
  * it; otherwise the requested effort's suffix, then the model's default level's,
  * and the bare id only when agy advertises neither.
  */
-function agyModelValue(model: Model, effort: string | undefined, advertised: string[] | undefined): string {
+export function agyModelValue(model: Model, effort: string | undefined, advertised: string[] | undefined): string {
 	if (!advertised || advertised.includes(model.id)) return model.id;
 	for (const level of [effort, model.thinking?.defaultLevel]) {
 		if (level && advertised.includes(`${model.id}-${level}`)) return `${model.id}-${level}`;
@@ -1007,24 +1007,24 @@ function errorOutput(text: string): McpToolOutput {
  * "⚠ API error (attempt 7): RESOURCE_EXHAUSTED (code 429): …" or a FINAL_NOTICE such as
  * "⚠ Individual quota reached. … Resets in 124h22m23s.".
  */
-function quotaNotice(notice: RegExp, text: string): string | undefined {
+export function quotaNotice(notice: RegExp, text: string): string | undefined {
 	const detail = notice.exec(text)?.[1]?.trim();
 	return detail && QUOTA_EXHAUSTED.test(detail) ? detail : undefined;
 }
 
 /** The 429 that lets omp rotate credentials or fall back on an exhausted agy account. */
-function rateLimitError(detail: string): ProviderHttpError {
+export function rateLimitError(detail: string): ProviderHttpError {
 	return new ProviderHttpError(`Antigravity CLI rate limited: ${detail}`, 429, { code: "RESOURCE_EXHAUSTED" });
 }
 
 /** True while an unterminated line is a prefix of, or an unfinished, agy retry notice. */
-function mayBecomeRetryNotice(line: string): boolean {
+export function mayBecomeRetryNotice(line: string): boolean {
 	const rest = line.replace(NOTICE_MARK, "");
 	if (rest.length < NOTICE_HEAD.length) return NOTICE_HEAD.startsWith(rest);
 	return rest.startsWith(NOTICE_HEAD) && NOTICE_ATTEMPT.test(rest.slice(NOTICE_HEAD.length));
 }
 
-function emit(writer: StepWriter | undefined, kind: "text" | "thinking", text: string): void {
+export function emit(writer: StepWriter | undefined, kind: "text" | "thinking", text: string): void {
 	if (kind === "text") writer?.text(text);
 	else writer?.thinking(text);
 }
@@ -1075,19 +1075,24 @@ export function describeToolArguments(
 	return message.length > MAX_DIAGNOSTIC_MESSAGE ? `${message.slice(0, MAX_DIAGNOSTIC_MESSAGE)}...` : message;
 }
 
-function mapAgyError(error: unknown): Error {
+export function mapAgyError(error: unknown): Error {
 	if (error instanceof RequestError && /not logged in|unauthenticated|authentication required/i.test(error.message)) {
 		return new Error("Antigravity CLI is not signed in. Run /login and choose Antigravity CLI.");
 	}
 	return error instanceof Error ? error : new Error(String(error));
 }
 
-function scheduleTimer(delayMs: number, callback: () => void): AgyTimer {
+export function scheduleTimer(delayMs: number, callback: () => void): AgyTimer {
 	const timer = setTimeout(callback, delayMs);
 	return { cancel: () => clearTimeout(timer) };
 }
 
-async function withTimeout<T>(operation: Promise<T>, ms: number, message: string, schedule: AgyScheduler): Promise<T> {
+export async function withTimeout<T>(
+	operation: Promise<T>,
+	ms: number,
+	message: string,
+	schedule: AgyScheduler,
+): Promise<T> {
 	const timeout = Promise.withResolvers<never>();
 	const timer = schedule(ms, () => timeout.reject(new Error(message)));
 	try {

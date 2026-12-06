@@ -361,6 +361,7 @@ function hasVisibleFinalContent(message: AssistantMessage): boolean {
 			case "image":
 			case "redactedThinking":
 			case "toolCall":
+			case "providerTool":
 				return true;
 			default:
 				return false;

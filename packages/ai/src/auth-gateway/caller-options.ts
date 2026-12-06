@@ -97,6 +97,9 @@ const OPTION_TIERS = {
 	cursorExecHandlers: "server",
 	cursorOnToolResult: "server",
 	cursorExternalToolExecutor: "server",
+	// Google's own agent runs its tools on the host it is spawned on.
+	antigravityAgent: "server",
+	onProviderPermission: "server",
 	codexCompaction: "server",
 	codexSseMaxAttempts: "server",
 	fallbackCreditRedemption: "server",

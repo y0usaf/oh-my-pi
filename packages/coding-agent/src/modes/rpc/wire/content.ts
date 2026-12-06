@@ -56,10 +56,25 @@ export const messageDefs = {
 		"Anthropic server-side fallback boundary marker; consumers other than Anthropic ignore it.",
 	),
 	AnthropicServerToolContent: { type: "'anthropicServerTool'", block: JSON_OBJECT },
+	ProviderToolDiff: { path: "string", "oldText?": "string", newText: "string" },
+	ProviderToolContent: doc(
+		{
+			type: "'providerTool'",
+			id: "string",
+			title: "string",
+			"kind?": "string",
+			status: "'pending' | 'in_progress' | 'completed' | 'failed'",
+			"input?": JSON_OBJECT,
+			"output?": "string",
+			"diffs?": "ProviderToolDiff[]",
+			"paths?": "string[]",
+		},
+		"Tool activity an agent run by the provider executed itself; display-only, never executed by omp.",
+	),
 	UserContent: "TextContent | ImageContent",
 	MessageContent: doc("string | UserContent[]", "Message content: plain text or content blocks."),
 	AssistantContent:
-		"TextContent | ThinkingContent | RedactedThinkingContent | FallbackContent | AnthropicServerToolContent | ImageContent | ToolCall",
+		"TextContent | ThinkingContent | RedactedThinkingContent | FallbackContent | AnthropicServerToolContent | ProviderToolContent | ImageContent | ToolCall",
 
 	UsageCost: {
 		input: "number",
@@ -265,10 +280,14 @@ export const messageDefs = {
 		toolCall: "ToolCall",
 		partial: "AssistantMessage",
 	},
+	AssistantProviderToolUpdateEvent: doc(
+		{ type: "'providertool_update'", contentIndex: "number.integer", partial: "AssistantMessage" },
+		"A provider-executed tool block was added or replaced in place.",
+	),
 	AssistantDoneEvent: { type: "'done'", reason: "'stop' | 'length' | 'toolUse'", message: "AssistantMessage" },
 	AssistantErrorEvent: { type: "'error'", reason: "'aborted' | 'error'", error: "AssistantMessage" },
 	AssistantMessageEvent: doc(
-		"AssistantStartEvent | AssistantTextStartEvent | AssistantTextDeltaEvent | AssistantTextEndEvent | AssistantThinkingStartEvent | AssistantThinkingDeltaEvent | AssistantThinkingEndEvent | AssistantImageEndEvent | AssistantToolCallStartEvent | AssistantToolCallDeltaEvent | AssistantToolCallEndEvent | AssistantDoneEvent | AssistantErrorEvent",
+		"AssistantStartEvent | AssistantTextStartEvent | AssistantTextDeltaEvent | AssistantTextEndEvent | AssistantThinkingStartEvent | AssistantThinkingDeltaEvent | AssistantThinkingEndEvent | AssistantImageEndEvent | AssistantToolCallStartEvent | AssistantToolCallDeltaEvent | AssistantToolCallEndEvent | AssistantProviderToolUpdateEvent | AssistantDoneEvent | AssistantErrorEvent",
 		"Streaming update for one assistant message, discriminated by `type`.",
 	),
 } satisfies WireDefs;
