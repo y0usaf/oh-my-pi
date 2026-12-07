@@ -5,7 +5,9 @@
  * streams; it runs none of the agent's tools and never replays the transcript.
  * One ACP session serves one omp session and is resumed by id.
  */
-import { isRecord, logger } from "@oh-my-pi/pi-utils";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+import { isRecord, logger, VERSION } from "@oh-my-pi/pi-utils";
 import {
 	ClientSideConnection,
 	type ContentBlock,
@@ -67,8 +69,6 @@ export interface AgyNativeStepOptions {
 	cwd?: string;
 	reasoning?: string;
 	signal?: AbortSignal;
-	/** Non-secret credential revision; a changed revision restarts agy so it reloads its token. */
-	credentialVersion?: string;
 	/** Answers the agent's permission requests; absent, every request is rejected. */
 	onPermission?: ProviderPermissionHandler;
 }
@@ -77,6 +77,7 @@ export interface AgyNativeStepOptions {
 export type AgyNativeConnection = Pick<
 	ClientSideConnection,
 	| "initialize"
+	| "authenticate"
 	| "newSession"
 	| "loadSession"
 	| "resumeSession"
@@ -113,7 +114,6 @@ export interface AgyNativeHostOptions {
 interface NativeProcess extends AgyNativeTransport {
 	token: object;
 	cwd: string;
-	credentialVersion?: string;
 	/** The agent advertises `session/resume` (reopen without replaying history). */
 	resume: boolean;
 	/** The agent advertises `session/load` (reopen, replaying history as updates omp ignores). */
@@ -203,9 +203,9 @@ export class AgyNativeHost implements ProviderSessionState {
 			if (this.#draining) await this.#setup(step, this.#draining);
 			this.#reconcile(latestTurn(context.messages));
 			const agy = this.#process;
-			if (!agy || agy.cwd !== cwd || agy.credentialVersion !== options.credentialVersion) {
+			if (!agy || agy.cwd !== cwd) {
 				this.#stopProcess();
-				await this.#setup(step, this.#startProcess(cwd, options.credentialVersion, step));
+				await this.#setup(step, this.#startProcess(cwd, step));
 			}
 			if (!this.#session?.open) await this.#setup(step, this.#openSession(cwd));
 			await this.#setup(step, this.#configure(model, options.reasoning));
@@ -277,7 +277,7 @@ export class AgyNativeHost implements ProviderSessionState {
 		return this.#process;
 	}
 
-	async #startProcess(cwd: string, credentialVersion: string | undefined, step: NativeStep): Promise<void> {
+	async #startProcess(cwd: string, step: NativeStep): Promise<void> {
 		const token = {};
 		const starting = this.#options.startTransport({
 			geminiDir: this.#geminiDir,
@@ -308,7 +308,6 @@ export class AgyNativeHost implements ProviderSessionState {
 			close: () => transport.close(),
 			token,
 			cwd,
-			credentialVersion,
 			resume: false,
 			load: false,
 			onClosed: () => {
@@ -331,11 +330,16 @@ export class AgyNativeHost implements ProviderSessionState {
 		const initialized = await agy.connection.initialize({
 			protocolVersion: 1,
 			clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-			clientInfo: { name: "omp", title: "oh-my-pi", version: "1" },
+			clientInfo: { name: "omp", title: "oh-my-pi", version: VERSION },
 		});
 		const capabilities = initialized.agentCapabilities;
 		agy.load = capabilities?.loadSession === true;
 		agy.resume = isRecord(capabilities?.sessionCapabilities) && isRecord(capabilities.sessionCapabilities.resume);
+		await agy.connection.authenticate({ methodId: "oauth-personal" }).catch((error: unknown) => {
+			throw new Error(
+				`Antigravity is not signed in for ${this.#geminiDir}. In a terminal on this machine run: SSH_TTY=1 GEMINI_HOME=${this.#geminiDir} agy acp --login (${error instanceof Error ? error.message : String(error)})`,
+			);
+		});
 	}
 
 	#stopProcess(): void {
@@ -717,16 +721,73 @@ function permissionOption(option: PermissionOption): ProviderPermissionOption {
 	};
 }
 
+const STRIPPED_ENV: Record<string, true> = {
+	GEMINI_API_KEY: true,
+	GOOGLE_API_KEY: true,
+	GOOGLE_APPLICATION_CREDENTIALS: true,
+	GOOGLE_CLOUD_PROJECT: true,
+	GOOGLE_CLOUD_LOCATION: true,
+	GOOGLE_CLOUD_QUOTA_PROJECT: true,
+	GOOGLE_GENAI_USE_VERTEXAI: true,
+	GCLOUD_PROJECT: true,
+	CLOUDSDK_CORE_PROJECT: true,
+	AGY_ACP_CCPA_PROJECT: true,
+	AGY_ACP_ENABLE_OAUTH: true,
+	GEMINI_HOME: true,
+	AGY_ACP_FORCE_FILE_STORAGE: true,
+	ANTIGRAVITY_HARNESS_PATH: true,
+	BROWSER: true,
+	PYTHONUNBUFFERED: true,
+	ELECTRON_RUN_AS_NODE: true,
+	CHROME_CRASHPAD_PIPE_NAME: true,
+};
+const CA_BUNDLES = [
+	"/etc/ssl/certs/ca-bundle.crt",
+	"/etc/ssl/certs/ca-certificates.crt",
+	"/etc/pki/tls/certs/ca-bundle.crt",
+	"/etc/ssl/cert.pem",
+];
+
+export async function agyNativeEnv(home: string, base: Record<string, string | undefined> = Bun.env) {
+	const env: Record<string, string> = {};
+	for (const [key, value] of Object.entries(base)) {
+		if (value !== undefined && STRIPPED_ENV[key.toUpperCase()] !== true) env[key] = value;
+	}
+	const acp = path.join(home, "antigravity-acp");
+	const tmp = path.join(acp, "tmp");
+	await fs.mkdir(tmp, { recursive: true, mode: 0o700 });
+	await Bun.write(path.join(acp, "settings.json"), '{"auth":{"type":"oauth-personal"}}\n');
+	let ca: string | undefined;
+	if (base.SSL_CERT_FILE === undefined && base.SSL_CERT_DIR === undefined) {
+		for (const candidate of [base.NIX_SSL_CERT_FILE, ...CA_BUNDLES]) {
+			if (candidate && path.isAbsolute(candidate) && (await Bun.file(candidate).exists())) {
+				ca = candidate;
+				break;
+			}
+		}
+	}
+	return {
+		...env,
+		...(ca ? { SSL_CERT_FILE: ca } : {}),
+		...agyCredentialEnv(),
+		GEMINI_HOME: home,
+		AGY_ACP_FORCE_FILE_STORAGE: "1",
+		PYTHONUNBUFFERED: "1",
+		ELECTRON_RUN_AS_NODE: "1",
+		TMPDIR: tmp,
+	};
+}
+
 /** Production ACP subprocess running Google's default agent with its own permission prompts. */
 async function startNativeTransport(options: AgyNativeTransportOptions): Promise<AgyNativeTransport> {
 	const binary = await resolveAgyBinary();
 	options.signal.throwIfAborted();
-	const child = Bun.spawn([binary, "acp", "--gemini-dir", options.geminiDir], {
+	const child = Bun.spawn([binary, "acp"], {
 		cwd: options.cwd,
 		stdin: "pipe",
 		stdout: "pipe",
 		stderr: "ignore",
-		env: { ...Bun.env, ...agyCredentialEnv(), AGY_CLI_DISABLE_AUTO_UPDATE: "1" },
+		env: await agyNativeEnv(options.geminiDir),
 	});
 	let closed = false;
 	// SIGTERM lets the agent finish writing its conversation, which later turns resume.

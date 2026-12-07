@@ -20,7 +20,7 @@ import type {
 } from "../types";
 import { AssistantMessageEventStream } from "../utils/event-stream";
 import { assertAgyBridgeAllowed } from "./antigravity-cli/agent-mode";
-import { agyGeminiDir } from "./antigravity-cli/binary";
+import { agyGeminiDir, agyNativeProfileDir } from "./antigravity-cli/binary";
 import { agyCredentialKey, agyCredentialVersion, stageAgyCredentials } from "./antigravity-cli/credentials";
 import { AgyHost } from "./antigravity-cli/host";
 import { type AgyNativeStepOptions, AgyNativeHost } from "./antigravity-cli/native-host";
@@ -73,8 +73,15 @@ async function runStep(
 	writer: StepWriter,
 ): Promise<void> {
 	options.signal?.throwIfAborted();
-	// Only a request that asks for Google's own agent may run while native mode is configured.
-	if (options.agent !== "native") assertAgyBridgeAllowed();
+	if (options.agent === "native") {
+		await runNativeStep(model, context, options, writer, agyNativeProfileDir(), {
+			cwd: options.cwd,
+			reasoning: options.reasoning,
+			signal: options.signal,
+		});
+		return;
+	}
+	assertAgyBridgeAllowed();
 	if (!options.apiKey) throw new Error("Antigravity CLI requires sign-in. Run /login antigravity-cli.");
 	const account = agyCredentialKey(options.apiKey);
 	const directory = path.join(agyGeminiDir(), account);
@@ -85,10 +92,6 @@ async function runStep(
 		signal: options.signal,
 		credentialVersion: agyCredentialVersion(options.apiKey),
 	};
-	if (options.agent === "native") {
-		await runNativeStep(model, context, options, writer, directory, account, stepOptions);
-		return;
-	}
 	const sessions = options.providerSessionState;
 	const key = `antigravity-acp:${account}:${options.sessionId ?? "default"}`;
 	if (sessions) {
@@ -134,7 +137,8 @@ async function runStep(
 }
 
 /**
- * Google's own agent keeps its history in one ACP session per omp session. Without a
+ * Google's own agent keeps its history in one ACP session per omp session, signed in through
+ * its own `agy acp --login` in {@link agyNativeProfileDir}; omp passes it no token. Without a
  * retained host (SDK callers without session state) a turn still resumes the session the
  * transcript's last native turn recorded, then the host is released.
  */
@@ -144,13 +148,12 @@ async function runNativeStep(
 	options: AntigravityCliOptions,
 	writer: StepWriter,
 	directory: string,
-	account: string,
 	stepOptions: Omit<AgyNativeStepOptions, "onPermission">,
 ): Promise<void> {
 	const native = { ...stepOptions, onPermission: options.onPermission };
 	const sessions = options.providerSessionState;
 	if (sessions && options.sessionId) {
-		const key = `antigravity-agent:${account}:${options.sessionId}`;
+		const key = `antigravity-agent:${options.sessionId}`;
 		const existing = sessions.get(key);
 		const host = existing instanceof AgyNativeHost ? existing : new AgyNativeHost(directory);
 		if (host !== existing) sessions.set(key, host);

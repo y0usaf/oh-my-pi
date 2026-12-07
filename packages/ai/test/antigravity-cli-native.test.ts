@@ -124,6 +124,7 @@ async function installFakeAgy(dir: string): Promise<{ spawns(): Promise<string[]
 	const geminiDir = path.join(dir, "gemini");
 	vi.spyOn(binary, "resolveAgyBinary").mockResolvedValue(fake);
 	vi.spyOn(binary, "agyGeminiDir").mockReturnValue(geminiDir);
+	vi.spyOn(binary, "agyNativeProfileDir").mockReturnValue(path.join(dir, "native"));
 	vi.spyOn(credentials, "stageAgyCredentials").mockResolvedValue();
 	return {
 		geminiDir,
@@ -447,6 +448,15 @@ describe("antigravity-cli native agent", () => {
 		expect(rewound.message.providerPayload).toEqual({ type: "antigravityAgent", sessionId: "session-2", turn: 1 });
 	});
 
+	it("signs in with the agent's own Google login before opening a session, as T3 Code does", async () => {
+		const agent = new FakeAgyAgent();
+		const { error } = await turn(hostFor(agent), [user("hi")]);
+
+		expect(error).toBeUndefined();
+		expect(agent.methods().slice(0, 3)).toEqual(["initialize", "authenticate", "session/new"]);
+		expect(agent.calls[1]!.params).toEqual({ methodId: "oauth-personal" });
+	});
+
 	it("rejects a request with no new user input instead of improvising one", async () => {
 		const agent = new FakeAgyAgent();
 		const { error } = await turn(hostFor(agent), [
@@ -474,13 +484,25 @@ describe("antigravity-cli native agent", () => {
 			const geminiDir = path.join(dir, "gemini");
 			const host = new AgyNativeHost(geminiDir);
 
+			process.env.GEMINI_API_KEY = "inherited";
 			const { message, error } = await turn(host, [user("hi")], { cwd: dir });
 			await host.dispose();
 
 			expect(error).toBeUndefined();
 			expect(message.content).toEqual([{ type: "text", text: "hello from the fake agent" }]);
-			expect(await Bun.file(argvFile).json()).toEqual(["acp", "--gemini-dir", geminiDir]);
+			expect(await Bun.file(argvFile).json()).toEqual(["acp"]);
+			expect(await Bun.file(`${argvFile}.env`).json()).toEqual({
+				GEMINI_HOME: geminiDir,
+				SSH_TTY: "omp-agy-file-auth",
+				AGY_ACP_FORCE_FILE_STORAGE: "1",
+				GEMINI_API_KEY: null,
+				TMPDIR: path.join(geminiDir, "antigravity-acp", "tmp"),
+			});
+			expect(await Bun.file(path.join(geminiDir, "antigravity-acp", "settings.json")).json()).toEqual({
+				auth: { type: "oauth-personal" },
+			});
 		} finally {
+			delete process.env.GEMINI_API_KEY;
 			await fs.rm(dir, { recursive: true, force: true });
 		}
 	});

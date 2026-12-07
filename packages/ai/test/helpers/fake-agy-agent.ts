@@ -128,6 +128,10 @@ export class FakeAgyAgent {
 					agentInfo: { name: "agy", version: "1.5.22" },
 				};
 			},
+			authenticate: params => {
+				record("authenticate", params);
+				return {};
+			},
 			newSession: params => {
 				record("session/new", params);
 				const sessionId = `session-${++this.#created}`;
@@ -179,6 +183,13 @@ export class FakeAgyAgent {
 if (import.meta.main) {
 	const [argvFile, ...args] = process.argv.slice(2);
 	await Bun.write(argvFile!, JSON.stringify(args));
+	const env = Object.fromEntries(
+		["GEMINI_HOME", "SSH_TTY", "AGY_ACP_FORCE_FILE_STORAGE", "GEMINI_API_KEY", "TMPDIR"].map(key => [
+			key,
+			process.env[key] ?? null,
+		]),
+	);
+	await Bun.write(`${argvFile}.env`, JSON.stringify(env));
 	const agent = new FakeAgyAgent();
 	agent.script = async turn => {
 		await turn.update({
