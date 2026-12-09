@@ -584,6 +584,101 @@ const SAGA_WRITE_FAILURES: SagaWriteFailure[] = [
 describe("AgentSession retry fallback", () => {
 	const h = useRetryFallbackHarness();
 
+	const incidentOpus = "anthropic/claude-opus-5-5";
+	const incidentSol = "openai-codex/gpt-6.2-sol";
+	const incidentSolHigh = `${incidentSol}:high`;
+	const incidentOpus429 =
+		'429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account\'s rate limit. Please try again later."}} retry-after-ms=6345000';
+	const solQuota = "429 insufficient_quota: Sol fixture quota exhausted";
+	const incidentSettings = { "retry.fallbackOn": "usage-limit", "retry.maxDelayMs": 10 };
+
+	it.each([false, true])("routes a primary exhausted Opus login to Sol (terminal Sol failure: %s)", async fails => {
+		vi.spyOn(h.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		const noLogin =
+			"Failed to resolve API key for provider anthropic: usage_limit_reached: no login can serve the call";
+		const { session, requested, events } = h.fallback({
+			model: incidentOpus,
+			roles: { default: `${incidentOpus}:high` },
+			chains: [incidentSolHigh],
+			settings: incidentSettings,
+			session: { thinkingLevel: Effort.High },
+			respond: model => {
+				if (sel(model) === incidentOpus) {
+					return errorStream(model, { errorMessage: noLogin, errorId: AIError.create(AIError.Flag.UsageLimit) });
+				}
+				return fails ? { throw: solQuota } : { content: ["Sol answered the main turn"] };
+			},
+		});
+
+		await turn(session);
+
+		expect(requested).toEqual([incidentOpus, incidentSol]);
+		expect(events("retry_fallback_applied")).toEqual([
+			applied(`${incidentOpus}:high`, incidentSolHigh, "default", noLogin),
+		]);
+		if (fails) {
+			expect(events("retry_fallback_succeeded")).toEqual([]);
+			expect(lastAssistant(session)).toMatchObject({
+				stopReason: "error",
+				errorMessage: expect.stringContaining(solQuota),
+			});
+		} else {
+			expect(events("retry_fallback_succeeded")).toEqual([
+				{ type: "retry_fallback_succeeded", role: "default", model: incidentSolHigh },
+			]);
+			expect(lastAssistant(session).stopReason).toBe("stop");
+		}
+	});
+
+	it.each([false, true])("routes an advisor Opus 429 to Sol (terminal Sol failure: %s)", async fails => {
+		const markReached = vi.spyOn(h.authStorage.limits, "markReached").mockResolvedValue({ switched: false });
+		const { session, advisor, events } = advisorRun(h, {
+			roles: { advisor: `${incidentOpus}:medium` },
+			chains: { advisor: [incidentSolHigh] },
+			settings: incidentSettings,
+			respond: model => {
+				if (sel(model) === incidentOpus) {
+					return errorStream(model, {
+						errorMessage: incidentOpus429,
+						errorId: AIError.create(AIError.Flag.UsageLimit, AIError.Flag.Transient),
+						errorStatus: 429,
+					});
+				}
+				return fails ? { throw: solQuota } : { content: ["Sol completed the advisor review"] };
+			},
+		});
+
+		const settled = untilEvent(session, event => event.type === "advisor_yielded");
+		await turn(session);
+		await settled;
+
+		expect(advisor.requested).toEqual([incidentOpus, incidentSol]);
+		expect(markReached).toHaveBeenCalledWith(
+			"anthropic",
+			expect.any(String),
+			expect.objectContaining({
+				retryAfterMs: 6_345_000,
+				providerTimed: true,
+			}),
+		);
+		expect(events("retry_fallback_applied")).toEqual([
+			applied(`${incidentOpus}:medium`, incidentSolHigh, "advisor", "retry-after-ms=6345000"),
+		]);
+		if (fails) {
+			expect(events("retry_fallback_succeeded")).toEqual([]);
+			expect(events("notice")).toContainEqual(
+				expect.objectContaining({
+					source: "advisor",
+					message: expect.stringContaining(`${incidentSol}: ${solQuota}`),
+				}),
+			);
+		} else {
+			expect(events("retry_fallback_succeeded")).toEqual([
+				{ type: "retry_fallback_succeeded", role: "advisor", model: incidentSolHigh },
+			]);
+		}
+	});
+
 	it("advances through a role-keyed fallback chain across retries", async () => {
 		const { session, requested, contexts, events } = h.fallback({
 			chains: [MINI, GPT4O],

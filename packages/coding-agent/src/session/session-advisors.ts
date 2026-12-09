@@ -42,7 +42,7 @@ import { completeSimple, isUsageLimitOutcome, resolveModelServiceTier, streamSim
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { extractProviderRetryHint } from "@oh-my-pi/pi-ai/utils/retry-after";
 import { modelsAreEqual } from "@oh-my-pi/pi-catalog/models";
-import { extractHttpStatusFromError, logger, prompt } from "@oh-my-pi/pi-utils";
+import { extractHttpStatusFromError, logger, prompt, sanitizeText } from "@oh-my-pi/pi-utils";
 import type { AdvisorConfig } from "../advisor/advisor-config-types";
 import {
 	ADVISOR_SYNC_BACKLOG_MODES,
@@ -101,6 +101,7 @@ import advisorBoundaryGuidance from "../prompts/advisor/boundary-guidance.md" wi
 import advisorSystemPrompt from "../prompts/advisor/system.md" with { type: "text" };
 import type { SecretObfuscator } from "../secrets/obfuscator";
 import type { ImageDescriptions } from "../utils/image-vision-fallback";
+import { PREVIEW_LIMITS, previewLine, TRUNCATE_LENGTHS } from "../utils/render-utils";
 import {
 	AUTO_THINKING,
 	concreteThinkingLevel,
@@ -1818,11 +1819,13 @@ export class SessionAdvisors {
 						"advisor",
 					);
 				},
-				notifyQuotaExhausted: () => {
+				notifyQuotaExhausted: reason => {
 					this.#advisorStatuses.set(slug, { name: advisorName, status: "quota_exhausted" });
+					const model = formatModelString(advisorAgent.state.model);
+					const detail = previewLine(sanitizeText(reason), TRUNCATE_LENGTHS.LINE * PREVIEW_LIMITS.COLLAPSED_LINES);
 					this.#host.emitNotice(
 						"warning",
-						`Advisor "${advisorName}" quota exhausted — paused until a credential is available or the advisor is reset.`,
+						`Advisor "${advisorName}" quota exhausted on ${model}: ${detail}\nPaused until a credential is available or the advisor is reset.`,
 						"advisor",
 					);
 				},

@@ -103,7 +103,7 @@ export interface AdvisorRuntimeHost {
 	/** Surface a non-recovering advisor failure to the host UI without adding model-visible context. */
 	notifyFailure?(error: unknown): void;
 	/** Signal that the advisor paused on a quota/rate-limit after host-level recovery declined. */
-	notifyQuotaExhausted?(): void;
+	notifyQuotaExhausted?(reason: string): void;
 	/** Watch for an available credential while quota-paused. Return the watcher cleanup. */
 	watchQuotaRecovery?(resume: () => void): () => void;
 	/** Stable identity for the live advisor model. Used to restore full transcript rendering after a model switch. */
@@ -1734,7 +1734,9 @@ export class AdvisorRuntime {
 							logger.warn("advisor quota recovery watcher failed", { err: String(watchErr) });
 						}
 						try {
-							this.host.notifyQuotaExhausted?.();
+							this.host.notifyQuotaExhausted?.(
+								terminalFailure?.errorMessage ?? (err instanceof Error ? err.message : String(err)),
+							);
 						} catch (notifyErr) {
 							logger.warn("advisor quota notification failed", { err: String(notifyErr) });
 						}

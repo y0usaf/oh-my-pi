@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, setSystemTime, vi } from "bun:test";
 import type { AssistantMessage } from "@oh-my-pi/pi-ai";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { EventController } from "@oh-my-pi/pi-coding-agent/modes/controllers/event-controller";
+import { UiHelpers } from "@oh-my-pi/pi-coding-agent/modes/utils/ui-helpers";
 import { PREVIEW_LIMITS, TRUNCATE_LENGTHS } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import { workingMessage, type WorkingSpec } from "../src/ui/dock/working";
 import { createInteractiveModeContext } from "./helpers/interactive-mode-context";
@@ -80,6 +81,29 @@ describe("EventController error banner", () => {
 		expect(lines[1]).toContain("503 unavailable");
 		expect(lines[1]).not.toContain("\u001b");
 		expect(Bun.stringWidth(lines[1])).toBeLessThanOrEqual(TRUNCATE_LENGTHS.LINE * PREVIEW_LIMITS.COLLAPSED_LINES);
+	});
+
+	it("reports an advisor fallback as an attempt until Sol succeeds in the transcript", async () => {
+		const { controller, ctx } = createFixture();
+		const ui = new UiHelpers(ctx);
+		vi.spyOn(ctx, "showStatus").mockImplementation((...args) => ui.showStatus(...args));
+		const showWarning = vi.spyOn(ctx, "showWarning");
+		const model = "openai-codex/gpt-6.2-sol:high";
+		await emit(controller, "retry_fallback_applied", {
+			from: "anthropic/claude-opus-5-5:medium",
+			to: model,
+			role: "advisor",
+			reason: "Advisor request failed: HTTP 429 rate_limit_error retry-after-ms=6345000",
+		});
+		const beforeSuccess = ctx.shell.transcript.blocks().length;
+		await emit(controller, "retry_fallback_succeeded", { model, role: "advisor" });
+		const blocks = ctx.shell.transcript.blocks();
+		expect(blocks).toHaveLength(beforeSuccess + 1);
+		const [receipt] = blocks.at(-1)!.native();
+		expect(receipt?.kind).toBe("row");
+		expect(receipt?.props()).toMatchObject({ role: "omp.notice.success" });
+		expect(blockText(blocks.at(-1)!)).toContain(`Fallback (advisor) succeeded on ${model}`);
+		expect(showWarning).toHaveBeenCalledWith(expect.stringContaining("Trying fallback"));
 	});
 
 	it("pins a terminal provider error, hiding the inline copy until the next turn starts", async () => {
