@@ -1960,7 +1960,8 @@ export class SessionAdvisors {
 			severity,
 			continueSeverity: cfgAdvisorContinueSeverity.get(this.#host.settings),
 			autoResumeSuppressed: this.#advisorAutoResumeSuppressed,
-			preserveOnly: this.#preserveAdvisorAdvice,
+			preserveOnly:
+				this.#preserveAdvisorAdvice || runsAntigravityAgent(this.#host.settings, this.#host.agent.state.model),
 			// Key on the live agent-core loop, not session `isStreaming` (which also
 			// counts `#promptInFlightCount` during post-turn unwind). Only a running
 			// loop consumes a steer at its next boundary.
@@ -2053,10 +2054,12 @@ export class SessionAdvisors {
 		if (steer) {
 			// Plan mode preserves would-be-steering advice as a visible card:
 			// only user-driven turns converge on ask/resolve.
-			const planModePreservesAdvice = this.#host.planModeState()?.enabled === true;
+			const preserveForHostMode =
+				this.#host.planModeState()?.enabled === true ||
+				runsAntigravityAgent(this.#host.settings, this.#host.agent.state.model);
 			const cannotAutoTrigger =
 				!this.#host.agent.state.isStreaming && this.#host.clientBridge()?.deferAgentInitiatedTurns === true;
-			if (!planModePreservesAdvice && !cannotAutoTrigger) {
+			if (!preserveForHostMode && !cannotAutoTrigger) {
 				// Arm the post-interrupt immune window only now that a turn is actually
 				// being steered/triggered. A merely preserved card never interrupts, so
 				// arming earlier would downgrade the next `advisor.immuneTurns` worth of
