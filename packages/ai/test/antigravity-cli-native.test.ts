@@ -13,6 +13,7 @@ import * as credentials from "@oh-my-pi/pi-ai/providers/antigravity-cli/credenti
 import { AgyHost } from "@oh-my-pi/pi-ai/providers/antigravity-cli/host";
 import { type AgyNativeStepOptions, AgyNativeHost } from "@oh-my-pi/pi-ai/providers/antigravity-cli/native-host";
 import { StepWriter } from "@oh-my-pi/pi-ai/providers/antigravity-cli/step-writer";
+import { loginAntigravityCli } from "@oh-my-pi/pi-ai/registry/oauth/antigravity-cli";
 import type {
 	AssistantMessage,
 	AssistantMessageEvent,
@@ -485,6 +486,9 @@ describe("antigravity-cli native agent", () => {
 			const host = new AgyNativeHost(geminiDir);
 
 			process.env.GEMINI_API_KEY = "inherited";
+			process.env.GEMINI_HOME = "/tmp/inherited-gemini";
+			process.env.AGY_ACP_FORCE_FILE_STORAGE = "1";
+			process.env.ELECTRON_RUN_AS_NODE = "1";
 			const { message, error } = await turn(host, [user("hi")], { cwd: dir });
 			await host.dispose();
 
@@ -492,17 +496,17 @@ describe("antigravity-cli native agent", () => {
 			expect(message.content).toEqual([{ type: "text", text: "hello from the fake agent" }]);
 			expect(await Bun.file(argvFile).json()).toEqual(["acp"]);
 			expect(await Bun.file(`${argvFile}.env`).json()).toEqual({
-				GEMINI_HOME: geminiDir,
-				SSH_TTY: "omp-agy-file-auth",
-				AGY_ACP_FORCE_FILE_STORAGE: "1",
+				GEMINI_HOME: null,
+				SSH_TTY: process.env.SSH_TTY ?? null,
+				AGY_ACP_FORCE_FILE_STORAGE: null,
+				ELECTRON_RUN_AS_NODE: null,
 				GEMINI_API_KEY: null,
-				TMPDIR: path.join(geminiDir, "antigravity-acp", "tmp"),
-			});
-			expect(await Bun.file(path.join(geminiDir, "antigravity-acp", "settings.json")).json()).toEqual({
-				auth: { type: "oauth-personal" },
 			});
 		} finally {
 			delete process.env.GEMINI_API_KEY;
+			delete process.env.GEMINI_HOME;
+			delete process.env.AGY_ACP_FORCE_FILE_STORAGE;
+			delete process.env.ELECTRON_RUN_AS_NODE;
 			await fs.rm(dir, { recursive: true, force: true });
 		}
 	});
@@ -552,5 +556,33 @@ describe("antigravity-cli native agent", () => {
 		} finally {
 			await fs.rm(dir, { recursive: true, force: true });
 		}
+	});
+
+	it("fails fast with a non-retryable 403 on ToS account-disabled notices without emitting text", async () => {
+		const agent = new FakeAgyAgent();
+		agent.script = async req => {
+			await req.update({
+				sessionUpdate: "agent_message_chunk",
+				content: {
+					type: "text",
+					text: "⚠ This service has been disabled in this account for violation of Terms of Service. Please submit an appeal to continue using this product.\n\nSubmit Appeal: https://antigravity.google.com/appeal",
+				},
+			});
+			return { stopReason: "end_turn" };
+		};
+		const { message, error } = await turn(hostFor(agent), [user("hi")]);
+		expect(error).toBeInstanceOf(ProviderHttpError);
+		expect((error as ProviderHttpError).status).toBe(403);
+		expect((error as ProviderHttpError).message).toContain("disabled");
+		expect(message.content).toEqual([]);
+	});
+
+	it("defaults to native mode and refuses bridge OAuth token export and refresh", async () => {
+		await expect(
+			loginAntigravityCli({ onPrompt: async () => "code" } as never),
+		).rejects.toBeInstanceOf(AntigravityBridgeDisabledError);
+		await expect(
+			credentials.refreshAgyCredentials({ access: "a", refresh: "r", expires: 1 }),
+		).rejects.toBeInstanceOf(AntigravityBridgeDisabledError);
 	});
 });

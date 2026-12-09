@@ -409,11 +409,15 @@ export default function(pi) {
 			await fs.chmod(agy, 0o700);
 			const envFile = temp.join("agy.env");
 			await Bun.write(envFile, `PI_AGY_PATH=${agy}\n`);
+			const cfgFile = temp.join("agy.yml");
+			await Bun.write(cfgFile, "providers:\n  antigravity-cli:\n    agent: bridge\n");
 			const child = spawnChild(temp, [
 				`--env-file=${envFile}`,
 				CLI,
 				"--mode",
 				"rpc",
+				"--config",
+				cfgFile,
 				"--provider",
 				"anthropic",
 				"--model",

@@ -28,7 +28,7 @@ import type {
 import { normalizeSchemaForMCP, toolWireSchema } from "../../utils/schema";
 import { type JsonSchemaValidationResult, validateJsonSchemaValue } from "../../utils/schema/json-schema-validator";
 import agentDefinition from "./agent.md" with { type: "text" };
-import { assertAgyBridgeAllowed } from "./agent-mode";
+import { antigravityCliAgentMode, assertAgyBridgeAllowed } from "./agent-mode";
 import { resolveAgyBinary } from "./binary";
 import {
 	conversationStorePath,
@@ -65,6 +65,8 @@ export const FINAL_NOTICE = /^\s*⚠\uFE0F?[^\S\n]*([^\n]+?)\s*$/;
 // A trailing warning line, withheld until the turn either continues or ends on it.
 export const TRAILING_WARNING = /(?<=^|\n)[^\S\n]*⚠[^\n]*\s*$/;
 const QUOTA_EXHAUSTED = /\bRESOURCE_EXHAUSTED\b|\bcode 429\b|\b[Qq]uota reached\b/;
+const ACCOUNT_DISABLED =
+	/service has been disabled in this account|violation of Terms of Service|antigravity\.google\.com\/appeal/i;
 const NOTICE_MARK = /^[^\S\n]*(?:⚠\uFE0F?[^\S\n]*)?/;
 const NOTICE_HEAD = "API error (attempt ";
 const NOTICE_ATTEMPT = /^\d*$|^\d+\)(?::.*)?$/;
@@ -1020,6 +1022,16 @@ export function rateLimitError(detail: string): ProviderHttpError {
 	return new ProviderHttpError(`Antigravity CLI rate limited: ${detail}`, 429, { code: "RESOURCE_EXHAUSTED" });
 }
 
+export function accountDisabledNotice(text: string): string | undefined {
+	if (!ACCOUNT_DISABLED.test(text)) return undefined;
+	const cleaned = text.replace(/^\s*⚠\uFE0F?\s*/u, "").trim();
+	return cleaned || text.trim();
+}
+
+export function accountDisabledError(detail: string): ProviderHttpError {
+	return new ProviderHttpError(`Antigravity CLI account disabled: ${detail}`, 403, { code: "PERMISSION_DENIED" });
+}
+
 /** True while an unterminated line is a prefix of, or an unfinished, agy retry notice. */
 export function mayBecomeRetryNotice(line: string): boolean {
 	const rest = line.replace(NOTICE_MARK, "");
@@ -1080,7 +1092,11 @@ export function describeToolArguments(
 
 export function mapAgyError(error: unknown): Error {
 	if (error instanceof RequestError && /not logged in|unauthenticated|authentication required/i.test(error.message)) {
-		return new Error("Antigravity CLI is not signed in. Run /login and choose Antigravity CLI.");
+		return new Error(
+			antigravityCliAgentMode() === "native"
+				? "Antigravity CLI is not signed in. In a terminal on this machine run: agy acp --login"
+				: "Antigravity CLI is not signed in. Run /login and choose Antigravity CLI.",
+		);
 	}
 	return error instanceof Error ? error : new Error(String(error));
 }

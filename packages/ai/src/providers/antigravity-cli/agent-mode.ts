@@ -8,14 +8,14 @@
 import { ConfigurationError } from "../../error/validation";
 import type { AntigravityAgentMode } from "../../types";
 
-let configuredAgentMode: AntigravityAgentMode = "bridge";
+let configuredAgentMode: AntigravityAgentMode = "native";
 
 /**
  * Set the process-wide agent mode. Hosts call this from their settings so it binds every
  * request, including side requests that never pass `antigravityAgent`.
  */
 export function configureAntigravityCliAgent(mode: AntigravityAgentMode | undefined): void {
-	configuredAgentMode = mode ?? "bridge";
+	configuredAgentMode = mode ?? "native";
 }
 
 /** The process-wide agent mode set by {@link configureAntigravityCliAgent}. */

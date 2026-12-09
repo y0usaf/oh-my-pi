@@ -1356,7 +1356,7 @@ export const cfgProvidersAntigravityCliAgent = register({
 	id: "providers.antigravity-cli.agent",
 	type: "enum",
 	values: ["bridge", "native"] as const,
-	default: "bridge",
+	default: "native",
 	ui: {
 		tab: "providers",
 		group: "Protocol",

@@ -11,6 +11,7 @@ import { REMOTE_REFRESH_SENTINEL } from "../../auth/types";
 import * as AIError from "../../error";
 import type { OAuthCredentials } from "../../registry/oauth/types";
 import type { FetchImpl } from "../../types";
+import { assertAgyBridgeAllowed } from "./agent-mode";
 
 const PROVIDER = "antigravity-cli";
 // ACP stores credentials under app-data-dir, whose default is the
@@ -217,6 +218,7 @@ export async function refreshAgyCredentials(
 	signal?: AbortSignal,
 	fetchImpl: FetchImpl = fetch,
 ): Promise<OAuthCredentials> {
+	assertAgyBridgeAllowed();
 	if (!nonempty(credentials.refresh) || credentials.refresh === REMOTE_REFRESH_SENTINEL) {
 		throw invalid("Antigravity CLI refresh must be performed by the credential owner");
 	}

@@ -184,7 +184,7 @@ if (import.meta.main) {
 	const [argvFile, ...args] = process.argv.slice(2);
 	await Bun.write(argvFile!, JSON.stringify(args));
 	const env = Object.fromEntries(
-		["GEMINI_HOME", "SSH_TTY", "AGY_ACP_FORCE_FILE_STORAGE", "GEMINI_API_KEY", "TMPDIR"].map(key => [
+		["GEMINI_HOME", "SSH_TTY", "AGY_ACP_FORCE_FILE_STORAGE", "ELECTRON_RUN_AS_NODE", "GEMINI_API_KEY"].map(key => [
 			key,
 			process.env[key] ?? null,
 		]),

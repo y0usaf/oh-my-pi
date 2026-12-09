@@ -5,7 +5,6 @@
  * streams; it runs none of the agent's tools and never replays the transcript.
  * One ACP session serves one omp session and is resumed by id.
  */
-import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { isRecord, logger, VERSION } from "@oh-my-pi/pi-utils";
 import {
@@ -33,8 +32,9 @@ import type {
 	ProviderToolDiff,
 } from "../../types";
 import { resolveAgyBinary } from "./binary";
-import { agyCredentialEnv } from "./credentials";
 import {
+	accountDisabledError,
+	accountDisabledNotice,
 	type AgyScheduler,
 	agyModelValue,
 	emit,
@@ -337,7 +337,7 @@ export class AgyNativeHost implements ProviderSessionState {
 		agy.resume = isRecord(capabilities?.sessionCapabilities) && isRecord(capabilities.sessionCapabilities.resume);
 		await agy.connection.authenticate({ methodId: "oauth-personal" }).catch((error: unknown) => {
 			throw new Error(
-				`Antigravity is not signed in for ${this.#geminiDir}. In a terminal on this machine run: SSH_TTY=1 GEMINI_HOME=${this.#geminiDir} agy acp --login (${error instanceof Error ? error.message : String(error)})`,
+				`Antigravity is not signed in. In a terminal on this machine run: agy acp --login (${error instanceof Error ? error.message : String(error)})`,
 			);
 		});
 	}
@@ -456,6 +456,11 @@ export class AgyNativeHost implements ProviderSessionState {
 		}
 		if (response.stopReason === "refusal") {
 			this.#settle(step, new Error("Antigravity refused the request"));
+			return;
+		}
+		const disabled = this.#held && accountDisabledNotice(this.#held.text);
+		if (disabled) {
+			this.#settle(step, accountDisabledError(disabled));
 			return;
 		}
 		const exhausted = this.#held && quotaNotice(FINAL_NOTICE, this.#held.text);
@@ -614,6 +619,11 @@ export class AgyNativeHost implements ProviderSessionState {
 		if (this.#held?.kind !== kind) this.#releaseHeld(step.writer);
 		const text = (this.#held?.text ?? "") + chunk;
 		this.#held = undefined;
+		const disabled = accountDisabledNotice(text);
+		if (disabled) {
+			void this.#cancel(step, accountDisabledError(disabled));
+			return;
+		}
 		const exhausted = quotaNotice(RETRY_NOTICE, text);
 		if (exhausted) {
 			void this.#cancel(step, rateLimitError(exhausted));
@@ -748,15 +758,11 @@ const CA_BUNDLES = [
 	"/etc/ssl/cert.pem",
 ];
 
-export async function agyNativeEnv(home: string, base: Record<string, string | undefined> = Bun.env) {
+export async function agyNativeEnv(_home?: string, base: Record<string, string | undefined> = Bun.env) {
 	const env: Record<string, string> = {};
 	for (const [key, value] of Object.entries(base)) {
 		if (value !== undefined && STRIPPED_ENV[key.toUpperCase()] !== true) env[key] = value;
 	}
-	const acp = path.join(home, "antigravity-acp");
-	const tmp = path.join(acp, "tmp");
-	await fs.mkdir(tmp, { recursive: true, mode: 0o700 });
-	await Bun.write(path.join(acp, "settings.json"), '{"auth":{"type":"oauth-personal"}}\n');
 	let ca: string | undefined;
 	if (base.SSL_CERT_FILE === undefined && base.SSL_CERT_DIR === undefined) {
 		for (const candidate of [base.NIX_SSL_CERT_FILE, ...CA_BUNDLES]) {
@@ -769,12 +775,6 @@ export async function agyNativeEnv(home: string, base: Record<string, string | u
 	return {
 		...env,
 		...(ca ? { SSL_CERT_FILE: ca } : {}),
-		...agyCredentialEnv(),
-		GEMINI_HOME: home,
-		AGY_ACP_FORCE_FILE_STORAGE: "1",
-		PYTHONUNBUFFERED: "1",
-		ELECTRON_RUN_AS_NODE: "1",
-		TMPDIR: tmp,
 	};
 }
 

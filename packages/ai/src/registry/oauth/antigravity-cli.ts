@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import type { Subprocess } from "bun";
 import * as AIError from "../../error";
+import { assertAgyBridgeAllowed } from "../../providers/antigravity-cli/agent-mode";
 import { agyGeminiDir, resolveAgyBinary } from "../../providers/antigravity-cli/binary";
 import {
 	AGY_OAUTH_CLIENT_ID,
@@ -151,6 +152,7 @@ export async function cleanupAbandonedLoginDirectories(
 }
 
 export async function loginAntigravityCli(ctrl: OAuthController): Promise<OAuthCredentials> {
+	assertAgyBridgeAllowed();
 	if (!ctrl.onPrompt && !ctrl.onManualCodeInput) throw new AIError.OnPromptRequiredError("Antigravity CLI");
 	if (ctrl.signal?.aborted) throw new AIError.LoginCancelledError("Antigravity CLI sign-in cancelled");
 	ctrl.onProgress?.("Preparing the Antigravity CLI...");

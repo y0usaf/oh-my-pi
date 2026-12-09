@@ -98,12 +98,20 @@ describe("Antigravity native agent mode", () => {
 		});
 		// A subagent never gets Google's agent: its loop needs omp's tools.
 		expect(antigravityAgentStreamOptions(native, AGY, 1, () => undefined)).toEqual({});
-		expect(antigravityAgentStreamOptions(Settings.isolated(), AGY, 0, () => undefined)).toEqual({});
+		expect(antigravityAgentStreamOptions(Settings.isolated(), AGY, 0, () => undefined)).toMatchObject({
+			antigravityAgent: "native",
+		});
+		expect(
+			antigravityAgentStreamOptions(Settings.isolated({ "providers.antigravity-cli.agent": "bridge" }), AGY, 0, () => undefined),
+		).toEqual({});
 	});
 
 	it("turns auto-compaction off while Google's agent owns the context", () => {
 		expect(resolveModelCompactionSettings(Settings.isolated(NATIVE), AGY).enabled).toBe(false);
-		expect(resolveModelCompactionSettings(Settings.isolated(), AGY).enabled).toBe(true);
+		expect(resolveModelCompactionSettings(Settings.isolated(), AGY).enabled).toBe(false);
+		expect(
+			resolveModelCompactionSettings(Settings.isolated({ "providers.antigravity-cli.agent": "bridge" }), AGY).enabled,
+		).toBe(true);
 	});
 
 	it.each([
