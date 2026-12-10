@@ -254,6 +254,7 @@ import { computeNonMessageTokens, type SystemPromptSources } from "./context-usa
 import { type PlanApprovalDetails, resolveApprovedPlan } from "../plan-mode/approved-plan";
 import { listPlanFiles, readPlanFile, resolvePlanFilePath } from "../plan-mode/plan-files";
 import { loadOverallPlanReference } from "../plan-mode/plan-handoff";
+import { cfgPlanEnabled } from "../plan-mode/settings";
 import type { PlanModeState } from "../plan-mode/state";
 import goalModeContextPrompt from "../prompts/goals/goal-mode-context.md" with { type: "text" };
 import goalTodoContextPrompt from "../prompts/goals/goal-todo-context.md" with { type: "text" };
@@ -2628,8 +2629,10 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 				isHiddenUserCompanion(previous) && (isHiddenUserCompanion(next) || isUserQueuedMessage(next)),
 		);
 		this.sessionManager = config.sessionManager;
-		// Only a recorded approval may turn a draft file into an execution reference.
-		for (const entry of this.sessionManager.getBranch().reverse()) {
+		// Only a recorded approval may turn a draft file into an execution reference, and only while plan
+		// mode is enabled: with it off, an approval from an earlier run must not re-inject that plan.
+		const branch = cfgPlanEnabled.get(config.settings) ? this.sessionManager.getBranch() : [];
+		for (const entry of branch.reverse()) {
 			if (entry.type !== "mode_change") continue;
 			if (entry.mode === "plan" || entry.mode === "plan_paused") break;
 			if (typeof entry.data?.approvedPlanFilePath === "string") {
