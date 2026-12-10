@@ -845,6 +845,18 @@ describe("CursorExecHandlers mounted tools", () => {
 		expect(result.content).toEqual([{ type: "text", text: "ok" }]);
 	});
 
+	it("passes the turn's abort signal to the MCP tool it runs", async () => {
+		let received: AbortSignal | undefined;
+		const mounted = stubTool("mcp__fixture_report", async (_id, _args, signal) => {
+			received = signal;
+			return { content: [{ type: "text", text: "ok" }], details: {} };
+		});
+		const h = bridge({ tools: { [mounted.name]: mounted } });
+		const controller = new AbortController();
+		await h.mcp(mcpCall(mounted.name), { signal: controller.signal });
+		expect(received).toBe(controller.signal);
+	});
+
 	it("routes wrapped mounted tools through the approval gate", async () => {
 		let executed = false;
 		const mounted = stubTool("ast_edit", async () => {

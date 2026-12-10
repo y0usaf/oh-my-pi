@@ -1838,7 +1838,7 @@ export interface CursorExecHandlers {
 		callbacks: CursorShellStreamCallbacks,
 	) => Promise<CursorExecHandlerResult<ShellResult>>;
 	diagnostics?: (args: DiagnosticsArgs) => Promise<CursorExecHandlerResult<DiagnosticsResult>>;
-	mcp?: (call: CursorMcpCall) => Promise<CursorExecHandlerResult<McpResult>>;
+	mcp?: (call: CursorMcpCall, frame?: CursorExecFrameContext) => Promise<CursorExecHandlerResult<McpResult>>;
 	/**
 	 * Answers "would this MCP call be permitted", without running it.
 	 *

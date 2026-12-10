@@ -306,6 +306,7 @@ function runBridgedTool(
 	toolArgs: Record<string, unknown>,
 	onUpdate: AgentToolUpdateCallback<unknown> | undefined,
 	context: AgentToolContext | undefined,
+	signal?: AbortSignal,
 ): BridgedToolResult | Promise<BridgedToolResult> {
 	try {
 		const validatedArgs = validateAgentToolArguments(tool, {
@@ -314,7 +315,7 @@ function runBridgedTool(
 			name: toolName,
 			arguments: toolArgs,
 		});
-		return Promise.resolve(tool.execute(toolCallId, validatedArgs, undefined, onUpdate, context)).then(
+		return Promise.resolve(tool.execute(toolCallId, validatedArgs, signal, onUpdate, context)).then(
 			result => ({ result, isError: result.isError === true }),
 			bridgedToolFailure,
 		);
@@ -352,6 +353,7 @@ async function executeTool(
 	toolCallId: string,
 	args: Record<string, unknown>,
 	overrideTool?: CursorBridgeTool,
+	signal?: AbortSignal,
 ): Promise<ToolResultMessage> {
 	const tool = overrideTool ?? options.getExecutableTool?.(toolName) ?? options.tools.get(toolName);
 	if (!tool) {
@@ -381,7 +383,7 @@ async function executeTool(
 		: undefined;
 
 	const bridgeContext = createBridgeToolContext(options);
-	const outcome = runBridgedTool(tool, toolCallId, toolName, toolArgs, onUpdate, bridgeContext.context);
+	const outcome = runBridgedTool(tool, toolCallId, toolName, toolArgs, onUpdate, bridgeContext.context, signal);
 	const { result, isError } = outcome instanceof Promise ? await outcome : outcome;
 
 	const sanitizedFinalResult: AgentToolResult<unknown> = {
@@ -1247,7 +1249,7 @@ export class CursorExecHandlers implements ICursorExecHandlers {
 		return result;
 	}
 
-	async mcp(call: CursorMcpCall) {
+	async mcp(call: CursorMcpCall, frame?: CursorExecFrameContext) {
 		const toolName = call.toolName || call.name;
 		const toolCallId = decodeToolCallId(call.toolCallId);
 		const args = mcpCallArgs(call);
@@ -1258,7 +1260,14 @@ export class CursorExecHandlers implements ICursorExecHandlers {
 				const message = formatMcpToolErrorMessage(toolName, availableTools);
 				return createToolResultMessage(toolCallId, toolName, buildToolErrorResult(message), true);
 			}
-			return await executeTool(this.options, "edit", toolCallId, normalizeCursorReplaceArgs(args), tool);
+			return await executeTool(
+				this.options,
+				"edit",
+				toolCallId,
+				normalizeCursorReplaceArgs(args),
+				tool,
+				frame?.signal,
+			);
 		}
 		if (!tool) {
 			const availableTools = Array.from(this.options.tools.keys()).filter(name => name.startsWith("mcp__"));
@@ -1267,7 +1276,7 @@ export class CursorExecHandlers implements ICursorExecHandlers {
 			return createToolResultMessage(toolCallId, toolName, result, true);
 		}
 
-		const toolResultMessage = await executeTool(this.options, toolName, toolCallId, args);
+		const toolResultMessage = await executeTool(this.options, toolName, toolCallId, args, undefined, frame?.signal);
 		return toolResultMessage;
 	}
 

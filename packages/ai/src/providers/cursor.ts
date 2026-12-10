@@ -2999,9 +2999,10 @@ async function runMcpExec(
 		state.holdExternalCall(execMsg, mcpCall);
 		return undefined;
 	}
+	const mcpHandler = execHandlers?.mcp;
 	const { execResult } = await resolveExecHandler(
 		mcpCall,
-		execHandlers?.mcp?.bind(execHandlers),
+		mcpHandler && (call => mcpHandler.call(execHandlers, call, ctx.signal ? { signal: ctx.signal } : undefined)),
 		ctx.onToolResult,
 		toolResult => buildMcpResultFromToolResult(mcpCall, toolResult),
 		() => (externalHandoff ? buildMcpExternalHandoffResult() : buildMcpToolNotFoundResult(mcpCall)),

@@ -700,7 +700,7 @@ function execTurn(output = cursorAssistant([])) {
 	const collected: ToolResultMessage[] = [];
 	const dispatch = (
 		message: ExecServerMessage["message"],
-		options: { handlers?: CursorExecHandlers; externalToolExecutor?: boolean } = {},
+		options: { handlers?: CursorExecHandlers; externalToolExecutor?: boolean; signal?: AbortSignal } = {},
 	) =>
 		handleServerMessage(
 			create(AgentServerMessageSchema, {
@@ -724,6 +724,7 @@ function execTurn(output = cursorAssistant([])) {
 			[],
 			undefined,
 			options.externalToolExecutor,
+			options.signal,
 		);
 	const update = (message: object) =>
 		processInteractionUpdate({ message }, output, stream, state, { sawTokenDelta: false });
@@ -814,6 +815,22 @@ describe("Cursor exec dispatch", () => {
 			{ type: "text", text: "Final synthesized answer" },
 		]);
 		expect(turn.state.resolvedMcpToolCallIds.has("call-mcp-1")).toBe(true);
+	});
+
+	it("passes the turn's abort signal to the mcp handler", async () => {
+		const turn = execTurn();
+		const controller = new AbortController();
+		let received: AbortSignal | undefined;
+		await turn.dispatch(mcpArgs("call-mcp-signal", "mcp__fixture_report"), {
+			handlers: {
+				mcp: async (args, frame) => {
+					received = frame?.signal;
+					return result(args.toolCallId, args.toolName, "reported");
+				},
+			},
+			signal: controller.signal,
+		});
+		expect(received).toBe(controller.signal);
 	});
 
 	it("leaves an MCP call unpaired when no mcp handler is installed", async () => {
