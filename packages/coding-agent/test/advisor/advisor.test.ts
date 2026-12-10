@@ -1018,6 +1018,24 @@ describe("advisor", () => {
 			expect(h.sent(0)).not.toContain("_thinking:_");
 		});
 
+		it("re-reads a function includeReasoning when the advisor model changes", async () => {
+			let model = "anthropic/claude-opus-5-5";
+			const turn = (n: number) =>
+				assistant([
+					{ type: "thinking", thinking: `private reasoning ${n}` },
+					{ type: "text", text: `observable output ${n}` },
+				]);
+			const h = advisorHarness({
+				messages: ["verify the patch", turn(1)],
+				host: { includeReasoning: () => !model.startsWith("anthropic/"), getModelIdentity: () => model },
+			});
+			await h.review();
+			model = "google/gemini-3-pro";
+			await h.review(turn(2));
+			expect(h.sent(0)).not.toContain("private reasoning 1");
+			expect(h.sent(1)).toContain("private reasoning 2");
+		});
+
 		it("preserves the next user turn when an accepted empty stop is pruned", async () => {
 			const h = advisorHarness({ messages: [user("synthetic capture", 1, { synthetic: true })] });
 			await h.review();

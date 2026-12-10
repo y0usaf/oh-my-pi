@@ -39,6 +39,7 @@ import type {
 	SimpleStreamOptions,
 } from "@oh-my-pi/pi-ai";
 import { completeSimple, isUsageLimitOutcome, resolveModelServiceTier, streamSimple } from "@oh-my-pi/pi-ai";
+import { resolveCatalogPolicy } from "@oh-my-pi/pi-catalog/compat/catalog-policy";
 import * as AIError from "@oh-my-pi/pi-ai/error";
 import { extractProviderRetryHint } from "@oh-my-pi/pi-ai/utils/retry-after";
 import { modelsAreEqual } from "@oh-my-pi/pi-catalog/models";
@@ -617,6 +618,16 @@ export interface AdvisorStatusOverviewEntry {
 	yielded: boolean;
 	backlog: number;
 	isPaused: boolean;
+}
+
+/**
+ * Whether an advisor sees the primary model's reasoning. An explicit `includeReasoning` wins; otherwise a
+ * model whose classifier refuses replayed reasoning (`classifierCotExtraction`) gets evidence only, instead
+ * of a first request that is refused and rebuilt without it.
+ */
+export function advisorIncludesReasoning(config: Pick<AdvisorConfig, "includeReasoning">, model: Model): boolean {
+	if (config.includeReasoning !== undefined) return config.includeReasoning;
+	return resolveCatalogPolicy(model).classifierCotExtraction !== true;
 }
 
 /** Owns advisor runtimes, delivery policy, context maintenance, and status reporting. */
@@ -1347,7 +1358,7 @@ export class SessionAdvisors {
 		// The service tier is bound at build time, so a `tier.advisor` edit must rebuild.
 		const tier = cfgTierAdvisor.get(this.#host.settings);
 		const scope = config.scope ?? "all";
-		const includeReasoning = config.includeReasoning !== false ? "1" : "0";
+		const includeReasoning = advisorIncludesReasoning(config, model) ? "1" : "0";
 		return [
 			config.name,
 			slug,
@@ -1777,7 +1788,7 @@ export class SessionAdvisors {
 					}
 				},
 				withImageDescriptions: message => this.#host.imageDescriptions?.withDescriptions(message) ?? message,
-				includeReasoning: descriptor.config.includeReasoning,
+				includeReasoning: () => advisorIncludesReasoning(descriptor.config, advisorAgent.state.model),
 				getModelIdentity: () => formatModelString(advisorRef.agent.state.model),
 				beginAdvisorUpdate: inProgress => {
 					advisorRef.recorder.beginTurn();

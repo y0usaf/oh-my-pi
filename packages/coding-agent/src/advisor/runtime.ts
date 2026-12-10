@@ -117,9 +117,11 @@ export interface AdvisorRuntimeHost {
 	 * Whether primary assistant thinking blocks (`_thinking:_`) are included in
 	 * deltas rendered for this advisor. Defaults to `true`. Setting `false`
 	 * runs the advisor in evidence-only mode (actions, tool I/O, and outputs
-	 * without the primary model's chain-of-thought).
+	 * without the primary model's chain-of-thought). A function is re-read
+	 * whenever the advisor model changes; the session layer passes one that
+	 * resolves the model-dependent default.
 	 */
-	includeReasoning?: boolean;
+	includeReasoning?: boolean | (() => boolean);
 }
 
 /**
@@ -341,7 +343,6 @@ export class AdvisorRuntime {
 	 * terminal turn ends the cascade, or on reset, so a later refusal starts fresh.
 	 */
 	readonly #refusalModelsTried = new Set<string>();
-	readonly #configuredIncludeThinking: boolean;
 	/** Whether primary reasoning is included in advisor deltas for the current model. */
 	#includeThinking: boolean;
 	#modelIdentity: string | undefined;
@@ -383,8 +384,7 @@ export class AdvisorRuntime {
 		private readonly host: AdvisorRuntimeHost,
 		private readonly retryDelayMs = 1000,
 	) {
-		this.#configuredIncludeThinking = host.includeReasoning !== false;
-		this.#includeThinking = this.#configuredIncludeThinking;
+		this.#includeThinking = this.#configuredIncludeThinking();
 	}
 
 	/**
@@ -866,11 +866,16 @@ export class AdvisorRuntime {
 		logger.debug("advisor delivered prefix rebased", { reason, lastCount: this.#lastCount });
 	}
 
+	#configuredIncludeThinking(): boolean {
+		const configured = this.host.includeReasoning;
+		return typeof configured === "function" ? configured() : configured !== false;
+	}
+
 	#syncModelIdentity(): void {
 		const identity = this.host.getModelIdentity?.();
 		if (identity === undefined || identity === this.#modelIdentity) return;
 		this.#modelIdentity = identity;
-		this.#includeThinking = this.#configuredIncludeThinking;
+		this.#includeThinking = this.#configuredIncludeThinking();
 	}
 
 	// Candidate 4 (multi-message split): render the Session update as MULTIPLE
