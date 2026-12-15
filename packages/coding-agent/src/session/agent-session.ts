@@ -11136,11 +11136,11 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		this.#promptSetupAbortController = setupAbort;
 		try {
 			options?.onPromptAdmitted?.();
-			await this.#recovery.maybeRestoreRetryFallbackPrimary();
+			const userTask = this.#isUserTask(message);
+			await this.#recovery.maybeRestoreRetryFallbackPrimary(userTask && message.role === "user");
 			// Auto-prewalk: return from the previous task's handoff before the usage preflight checks the model,
 			// then judge this task alongside the rest of setup; the decision is applied right before dispatch.
 			// When `escalate` can move the task to its planner, that settles first, so setup runs on the planner.
-			const userTask = this.#isUserTask(message);
 			if (userTask) await this.#prewalk.beginAutoTask(message);
 			// A capped session hands the prompt back rather than start a run whose first request it refuses; refusing
 			// before the judges spares their calls and keeps `escalate` from moving a task that will not run.

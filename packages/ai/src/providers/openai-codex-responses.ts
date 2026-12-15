@@ -2077,6 +2077,7 @@ class CodexStreamProcessor {
 	#steerConnection?: CodexWebSocketConnection;
 	/** A replaced attempt accepted steering its socket may still act on. */
 	#steerTainted = false;
+	#retriedUnpairedOutput = false;
 
 	constructor(init: {
 		runtime: CodexStreamRuntime;
@@ -2937,8 +2938,19 @@ class CodexStreamProcessor {
 	}
 	async #tryRecoverPreviousResponseNotFound(error: unknown): Promise<boolean> {
 		const websocketState = this.requestContext.websocketState;
+		const body = this.requestContext.rawRequestDump.body;
+		const orphanedDelta =
+			!this.#retriedUnpairedOutput &&
+			error instanceof CodexProviderStreamError &&
+			error.code === "validation_error" &&
+			error.message.includes("No tool call found for function call output with call_id") &&
+			typeof body === "object" &&
+			body !== null &&
+			"previous_response_id" in body &&
+			typeof body.previous_response_id === "string" &&
+			body.previous_response_id.length > 0;
 		if (
-			!isCodexStalePreviousResponseError(error) ||
+			!(orphanedDelta || isCodexStalePreviousResponseError(error)) ||
 			!websocketState ||
 			this.output.content.length > 0 ||
 			this.options?.signal?.aborted ||
@@ -2950,6 +2962,7 @@ class CodexStreamProcessor {
 			// SSE never sends previous_response_id; let other recovery handle it.
 			return false;
 		}
+		if (orphanedDelta) this.#retriedUnpairedOutput = true;
 
 		this.runtime.providerRetryAttempt += 1;
 		resetCodexWebSocketAppendState(websocketState);
@@ -2960,7 +2973,8 @@ class CodexStreamProcessor {
 		this.firstTokenTime = undefined;
 
 		CODEX_DEBUG &&
-			logger.debug("[codex] codex previous_response_id expired; retrying with full context", {
+			logger.debug("[codex] codex append rejected; retrying with full context", {
+				orphanedDelta,
 				retry: this.runtime.providerRetryAttempt,
 			});
 		await this.#reopenWebSocketStream(websocketState);
