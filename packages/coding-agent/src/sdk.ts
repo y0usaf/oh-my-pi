@@ -263,6 +263,7 @@ import {
 	LSP_LATE_DIAGNOSTIC_MESSAGE_TYPE,
 	replaceLlmImagesWithText,
 	USER_INTERRUPT_LABEL,
+	isVerbatimProvider,
 	wrapSteeringForModel,
 } from "./session/messages";
 import {
@@ -5244,7 +5245,8 @@ async function createAgentSessionScoped(options: CreateAgentSessionOptions): Pro
 				? messages.filter(message => !isLegacyImageDescription(message))
 				: messages;
 			const withContext = await extensionRunner.emitContext(current, signal);
-			return wrapSteeringForModel(withContext);
+			const activeModel = agent?.state.model ?? model;
+			return isVerbatimProvider(activeModel) ? withContext : wrapSteeringForModel(withContext);
 		};
 		// Per-request provider-context transforms. Obfuscate FIRST so secrets are
 		// redacted from text before snapcompact rasterizes it into PNG frames. Clamp

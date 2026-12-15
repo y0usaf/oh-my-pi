@@ -1142,9 +1142,17 @@ function convertImageBearingCustomMessage(message: CustomMessage | HookMessage):
  * content; a symbol-keyed fragment would ride that spread and mis-convert the
  * copy. Identity keying keeps the cache off spread copies.
  */
+export function isVerbatimProvider(model: Model | undefined): boolean {
+	const provider = model?.provider;
+	if (!provider) return false;
+	const providers = (globalThis as { ompVerbatimProviders?: ReadonlySet<string> }).ompVerbatimProviders;
+	return providers?.has(provider) ?? false;
+}
+
 interface ConvertMemoEntry {
 	interruptedNext: boolean;
 	projection?: object;
+	verbatim: boolean;
 	fragment: Message[];
 }
 const convertCache = new WeakMap<AgentMessage, ConvertMemoEntry>();
@@ -1168,6 +1176,7 @@ interface ConvertArrayMemo {
 	generation: number;
 	projection?: object;
 	includeInterruptedThinking: boolean;
+	verbatim: boolean;
 	length: number;
 	output: Message[];
 	tail: AgentMessage | undefined;
@@ -1202,7 +1211,12 @@ registerMessageCacheInvalidator(message => {
 
 /** Convert one message to its LLM fragment. `interruptedNext` is true only for an
  *  assistant turn immediately followed by its interrupted-thinking marker. */
-function convertOne(m: AgentMessage, interruptedNext: boolean, obfuscator?: SecretObfuscator): Message[] {
+function convertOne(
+	m: AgentMessage,
+	interruptedNext: boolean,
+	obfuscator?: SecretObfuscator,
+	verbatim = false,
+): Message[] {
 	switch (m.role) {
 		case "bashExecution":
 			if (m.excludeFromContext) {
@@ -1335,7 +1349,7 @@ function convertOne(m: AgentMessage, interruptedNext: boolean, obfuscator?: Secr
 			return converted ? [converted] : [];
 		}
 		case "user": {
-			if (!m.richText) {
+			if (!m.richText || verbatim) {
 				const converted = convertMessageToLlm(m);
 				return converted ? [converted] : [];
 			}
@@ -1476,17 +1490,19 @@ export interface ContextViewMessage {
  * `/context` is never opened.
  */
 export function convertMessagesForContextView(messages: AgentMessage[], model?: Model): ContextViewMessage[] {
-	const modelMessages = wrapSteeringForModel(messages);
+	const verbatim = isVerbatimProvider(model);
+	const modelMessages = verbatim ? messages : wrapSteeringForModel(messages);
 	const includeInterruptedThinking = model !== undefined && readerIncludesThinking(model);
 	const result: ContextViewMessage[] = [];
 	const voice: VoiceScope = { open: false };
+	const convert = (m: AgentMessage, interruptedNext: boolean) => convertOne(m, interruptedNext, undefined, verbatim);
 	for (let sourceIndex = 0; sourceIndex < modelMessages.length; sourceIndex++) {
 		for (const message of convertMessageAt(
 			modelMessages,
 			sourceIndex,
 			includeInterruptedThinking,
 			voice,
-			convertOne,
+			convert,
 		)) {
 			const replay = toProviderReplayMessage(message);
 			if (replay) result.push({ message: replay, sourceIndex, convertedIndex: result.length });
@@ -1502,6 +1518,7 @@ function convertOneCached(
 	interruptedNext: boolean,
 	obfuscator: SecretObfuscator | undefined,
 	projection: object | undefined,
+	verbatim: boolean,
 ): Message[] {
 	let key: object | undefined;
 	if (projection) {
@@ -1513,12 +1530,17 @@ function convertOneCached(
 		}
 	}
 	const cached = convertCache.get(m);
-	if (cached !== undefined && cached.interruptedNext === interruptedNext && cached.projection === key) {
+	if (
+		cached !== undefined &&
+		cached.interruptedNext === interruptedNext &&
+		cached.projection === key &&
+		cached.verbatim === verbatim
+	) {
 		return cached.fragment;
 	}
-	const fragment = convertOne(m, interruptedNext, obfuscator);
+	const fragment = convertOne(m, interruptedNext, obfuscator, verbatim);
 	for (const message of fragment) copyPerCallContextMessage(message, m);
-	convertCache.set(m, { interruptedNext, projection: key, fragment });
+	convertCache.set(m, { interruptedNext, projection: key, verbatim, fragment });
 	return fragment;
 }
 
@@ -1550,12 +1572,14 @@ export function convertToLlm(messages: AgentMessage[], model?: Model, obfuscator
 	const projection = obfuscator?.projectionKey;
 	const len = messages.length;
 	const includeInterruptedThinking = model !== undefined && readerIncludesThinking(model);
+	const verbatim = isVerbatimProvider(model);
 	const memo = convertArrayCache.get(messages);
 	const reusable =
 		memo !== undefined &&
 		memo.generation === convertGeneration &&
 		memo.projection === projection &&
-		memo.includeInterruptedThinking === includeInterruptedThinking;
+		memo.includeInterruptedThinking === includeInterruptedThinking &&
+		memo.verbatim === verbatim;
 	const tail = len > 0 ? messages[len - 1] : undefined;
 
 	// Exact-repeat: same array, same length, same trailing identity → reuse the
@@ -1596,7 +1620,7 @@ export function convertToLlm(messages: AgentMessage[], model?: Model, obfuscator
 	let prefixOutputLen = 0;
 	let prefixVoiceOpen = false;
 	const convert = (m: AgentMessage, interruptedNext: boolean) =>
-		convertOneCached(m, interruptedNext, obfuscator, projection);
+		convertOneCached(m, interruptedNext, obfuscator, projection, verbatim);
 	for (let i = start; i < len; i++) {
 		if (i === len - 1) {
 			prefixOutputLen = out.length;
@@ -1613,6 +1637,7 @@ export function convertToLlm(messages: AgentMessage[], model?: Model, obfuscator
 		generation: convertGeneration,
 		projection,
 		includeInterruptedThinking,
+		verbatim,
 		length: len,
 		output: out,
 		tail,

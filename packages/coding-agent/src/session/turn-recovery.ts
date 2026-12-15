@@ -192,6 +192,14 @@ function failedTurnStart(messages: readonly AgentMessage[], tail: number): numbe
 	return index;
 }
 
+function isNonRetryableSafeguardError(message: AssistantMessage, activeModel: Model | undefined): boolean {
+	if (message.stopReason !== "error") return false;
+	const error = message.errorMessage;
+	if (typeof error !== "string" || !error.startsWith("Antigravity safeguard:")) return false;
+	if (error.includes("lock on ") && error.includes("held by another agy")) return false;
+	return activeModel !== undefined && message.provider === activeModel.provider && message.model === activeModel.id;
+}
+
 function retryableAssistantTurnEnd(messages: readonly AgentMessage[]): number | undefined {
 	const turnEnd = syntheticToolResultTailStart(messages);
 	const message = messages[turnEnd - 1];
@@ -536,6 +544,7 @@ export class TurnRecovery {
 	#pendingDiscoveryDeferredValidation = false;
 	/** Whether startup fallback-chain validation has run; later checks go through the post-discovery reconcile. */
 	#fallbackChainsValidated = false;
+	#manualRetryPending = false;
 
 	constructor(host: TurnRecoveryHost, options: TurnRecoveryOptions = {}) {
 		this.#host = host;
@@ -3700,6 +3709,7 @@ export class TurnRecovery {
 	 * Cancel in-progress retry.
 	 */
 	abortRetry(): void {
+		this.#manualRetryPending = false;
 		this.#retryAbortController?.abort();
 		if (this.#retryAttempt > 0) this.#retryCancelRequested = true;
 		if (this.#host.abortInProgress()) this.#closingRetry?.releaseExtensionWait();
@@ -3836,12 +3846,19 @@ export class TurnRecovery {
 	 * @returns true if retry was initiated, false if no failed turn to retry or agent is busy
 	 */
 	async retry(prunedTerminalFailure?: AssistantMessage, options?: { replayTools?: boolean }): Promise<boolean> {
-		if (this.#host.isStreaming() || this.#host.isCompacting() || this.isRetrying) return false;
+		if (this.#host.isStreaming() || this.#host.isCompacting() || this.isRetrying || this.#manualRetryPending) {
+			return false;
+		}
+
+		const activeModel = this.#host.model();
+		if (prunedTerminalFailure && isNonRetryableSafeguardError(prunedTerminalFailure, activeModel)) return false;
 
 		const replayTools = options?.replayTools !== false;
 		const messages = this.#host.agent.state.messages;
 		const activeTurnEnd = prunedTerminalFailure ? undefined : retryableAssistantTurnEnd(messages);
 		if (activeTurnEnd !== undefined) {
+			const failed = messages[activeTurnEnd - 1];
+			if (failed?.role === "assistant" && isNonRetryableSafeguardError(failed, activeModel)) return false;
 			const replayStart = replayTools ? toolReplayStart(messages) : undefined;
 			if (replayStart !== undefined) {
 				await this.#stripForToolReplay(messages, replayStart);
@@ -3859,7 +3876,10 @@ export class TurnRecovery {
 			// paired synthetic tool results) from provider context, so the persisted
 			// display transcript is the source of truth for a retryable failed tail.
 			const transcriptMessages = this.#host.sessionManager.buildSessionContext({ transcript: true }).messages;
-			if (retryableAssistantTurnEnd(transcriptMessages) === undefined) return false;
+			const transcriptEnd = retryableAssistantTurnEnd(transcriptMessages);
+			if (transcriptEnd === undefined) return false;
+			const failed = transcriptMessages[transcriptEnd - 1];
+			if (failed?.role === "assistant" && isNonRetryableSafeguardError(failed, activeModel)) return false;
 			// The boundary is already gone from active context; when the intact
 			// failed batch is still the tail, replay the tools directly.
 			const replayStart = replayTools ? toolReplayStart(messages) : undefined;
@@ -3870,7 +3890,18 @@ export class TurnRecovery {
 		this.#retryAttempt = 0;
 
 		// Re-attempt the turn
-		this.#host.scheduleAgentContinue({ source: "manual-retry", delayMs: 1 });
+		this.#manualRetryPending = true;
+		this.#host.scheduleAgentContinue({
+			source: "manual-retry",
+			delayMs: 1,
+			shouldContinue: () => {
+				this.#manualRetryPending = false;
+				return true;
+			},
+			onSkip: () => {
+				this.#manualRetryPending = false;
+			},
+		});
 
 		return true;
 	}
