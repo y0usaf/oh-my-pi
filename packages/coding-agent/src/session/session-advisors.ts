@@ -2060,8 +2060,13 @@ export class SessionAdvisors {
 			// Plan mode preserves would-be-steering advice as a visible card:
 			// only user-driven turns converge on ask/resolve.
 			const planModePreservesAdvice = this.#host.planModeState()?.enabled === true;
+			const provider = this.#host.agent.state.model?.provider;
+			const verbatimPrimary =
+				provider !== undefined &&
+				((globalThis as { ompVerbatimProviders?: ReadonlySet<string> }).ompVerbatimProviders?.has(provider) ?? false);
 			const cannotAutoTrigger =
-				!this.#host.agent.state.isStreaming && this.#host.clientBridge()?.deferAgentInitiatedTurns === true;
+				verbatimPrimary ||
+				(!this.#host.agent.state.isStreaming && this.#host.clientBridge()?.deferAgentInitiatedTurns === true);
 			if (!planModePreservesAdvice && !cannotAutoTrigger) {
 				// Arm the post-interrupt immune window only now that a turn is actually
 				// being steered/triggered. A merely preserved card never interrupts, so
