@@ -117,7 +117,6 @@ stdenv.mkDerivation {
   bunInstallFlags = [
     "--linker=isolated"
     "--backend=copyfile"
-    "--filter=!@oh-my-pi/pi-metaharness"
   ];
   dontConfigure = true;
   dontRunLifecycleScripts = true;
